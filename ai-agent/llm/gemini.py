@@ -27,7 +27,7 @@ class GeminiClient:
     ):
         self.api_key = api_key if api_key is not None else os.getenv("GEMINI_API_KEY", "")
         self.model_fast = model_fast or os.getenv("GEMINI_MODEL_FAST", "gemini-2.5-flash")
-        self.model_strong = model_strong or os.getenv("GEMINI_MODEL_STRONG", "gemini-2.5-pro")
+        self.model_strong = model_strong or os.getenv("GEMINI_MODEL_STRONG", self.model_fast)
         self.embed_model = embed_model or os.getenv("GEMINI_EMBED_MODEL", "gemini-embedding-001")
         self.timeout = timeout
         self._client: Optional[httpx.AsyncClient] = None
