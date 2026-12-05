@@ -137,7 +137,7 @@ export async function deleteGuestPreference(user, prefId) {
 export async function getGuestBookings(user) {
   const phone = canonPhone(user.phone);
   const rows = await query(
-    `SELECT b.id, b.customer_name, b.customer_phone, b.party_size, b.reservation_time, b.status, b.special_requests,
+    `SELECT b.id, b.customer_name, b.customer_phone, b.party_size, b.reservation_time, b.status, b.special_requests, b.entry_code,
             dt.table_number, dt.zone, dt.capacity
      FROM restaurant_bookings b
      JOIN dining_tables dt ON dt.id = b.table_id
@@ -148,10 +148,12 @@ export async function getGuestBookings(user) {
   return rows.map((r) => ({
     id: `TBL-${r.id}`,
     rawId: r.id,
+    entryId: r.entry_code ? `#${r.entry_code}` : null,
+    entryCode: r.entry_code || null,
     tableNumber: r.table_number,
     zone: r.zone === "patio" ? "Garden Patio (Outdoor)" : "Main Dining (Indoor)",
     roomType: `Table ${r.table_number} · ${r.zone === "patio" ? "Garden Patio" : "Main Dining"}`,
-    resortName: "Ember & Sage Bistro — 742 Evergreen Terrace, Austin",
+    resortName: "Zaffran & Clay — Bandra West, Mumbai",
     dates: new Date(r.reservation_time).toLocaleString(),
     reservationTime: r.reservation_time,
     guests: `${r.party_size} ${r.party_size === 1 ? "Guest" : "Guests"}`,

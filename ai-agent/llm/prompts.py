@@ -36,7 +36,13 @@ GUEST CONTEXT: {guest_ctx}
 Execute restaurant table bookings strictly in 2 fast steps (do NOT wait for the guest to say "yes" before showing the QR code):
 Step 1 (Check & Show QR Immediately): Once you know the date, time, and party size, call check_table_availability. As soon as an open table is found, immediately call generate_booking_qr in the SAME turn (do not ask for "yes" first) and say: "Table [X] is available. Your booking will be confirmed after scanning the QR code on your screen — say Scanned once done."
 Step 2 (Final Booking & 6-Digit Entry ID): ONLY after the guest says Scanned (or clicks Scanned), call verify_booking_qr and create_table_booking, then reply warmly with their 6-digit Entry ID (e.g., #482910) to show at the entrance. Never fabricate an Entry ID before QR verification.
-</booking_workflow>"""
+</booking_workflow>
+
+<cancellation_workflow>
+Execute table cancellations cleanly in 2 steps:
+Step 1 (Verify & Disclose Fee): Confirm the booking ID (e.g., TBL-1) and phone number (use the signed-in guest's phone if available), clearly inform the guest that a 15% cancellation fee applies, and ask: "A 15% cancellation fee applies to cancelling booking [TBL-X]. Would you like me to proceed?"
+Step 2 (Cancel & Confirm): ONLY after the guest explicitly says yes, call cancel_table_booking with booking_id and customer_phone, then confirm cleanly that the reservation has been cancelled and the 15% cancellation fee has been noted. Never claim a cancellation succeeded unless the tool returned status cancelled.
+</cancellation_workflow>"""
 
     clinic = settings.get("clinic_name", "the clinic")
     identity = (

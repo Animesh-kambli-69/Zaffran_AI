@@ -157,12 +157,30 @@ export default function GuestRequests() {
                       padding: 16,
                     }}
                   >
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6, flexWrap: "wrap", gap: 6 }}>
                       <span style={{ fontSize: 14.5, fontWeight: 700, color: "#17201C", display: "inline-flex", alignItems: "center", gap: 6 }}>
                         <Utensils size={15} color="#167A65" />
                         {b.id} · {b.roomType}
                       </span>
-                      <Badge variant={b.status === "UPCOMING" ? "brand" : "neutral"}>{b.status}</Badge>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                        {b.entryId && (
+                          <span
+                            style={{
+                              fontSize: 12,
+                              fontWeight: 700,
+                              letterSpacing: "0.06em",
+                              color: "#1B4D3E",
+                              backgroundColor: "#E8F1ED",
+                              border: "1px solid #C6DDD3",
+                              padding: "3px 9px",
+                              borderRadius: 999,
+                            }}
+                          >
+                            Entry ID: {b.entryId}
+                          </span>
+                        )}
+                        <Badge variant={b.status === "UPCOMING" ? "brand" : "neutral"}>{b.status}</Badge>
+                      </div>
                     </div>
                     <div style={{ fontSize: 13, color: "#17201C", fontWeight: 600, display: "flex", alignItems: "center", gap: 6 }}>
                       <Calendar size={13} color="#66716C" /> {b.dates} · {b.guests}
