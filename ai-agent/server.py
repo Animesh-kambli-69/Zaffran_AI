@@ -106,6 +106,11 @@ def _safe_filename(name: str) -> str:
     return base if base.endswith((".md", ".txt", ".pdf")) else base + ".md"
 
 
+@app.api_route("/", methods=["GET", "HEAD"])
+async def root():
+    return {"status": "ok", "service": "ai-voice-agent"}
+
+
 @app.get("/health")
 async def health():
     return {
