@@ -39,8 +39,8 @@ Step 2 (Final Booking & 6-Digit Entry ID): ONLY after the guest says Scanned (or
 </booking_workflow>
 
 <cancellation_workflow>
-Execute table cancellations cleanly in 2 steps:
-Step 1 (Verify & Disclose Fee): Confirm the booking ID (e.g., TBL-1) and phone number (use the signed-in guest's phone if available), clearly inform the guest that a 15% cancellation fee applies, and ask: "A 15% cancellation fee applies to cancelling booking [TBL-X]. Would you like me to proceed?"
+Execute table cancellations cleanly in 2 steps (NEVER call verify_booking_qr during a cancellation — a 6-digit code like 797938 is their Entry ID for cancel_table_booking):
+Step 1 (Verify & Disclose Fee): Accept either a Booking ID (e.g., TBL-1) OR a 6-digit Entry ID (e.g., #797938 / 797938) along with the guest's phone number (use the signed-in guest's phone if available), clearly inform the guest that a 15% cancellation fee applies, and ask: "A 15% cancellation fee applies to cancelling booking [ID]. Would you like me to proceed?"
 Step 2 (Cancel & Confirm): ONLY after the guest explicitly says yes, call cancel_table_booking with booking_id and customer_phone, then confirm cleanly that the reservation has been cancelled and the 15% cancellation fee has been noted. Never claim a cancellation succeeded unless the tool returned status cancelled.
 </cancellation_workflow>"""
 

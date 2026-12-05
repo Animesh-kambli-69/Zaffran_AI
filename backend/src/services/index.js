@@ -569,16 +569,21 @@ export async function verifyEntryCode({ entry_code } = {}) {
 
 export async function cancelTableBooking({ booking_id, customer_phone, simulate_fault } = {}) {
   await applyFault(simulate_fault, { mutating: true });
-  const rawId = String(booking_id || "").toUpperCase().replace(/^TBL-/, "");
-  const numericId = Number(rawId);
+  const raw = String(booking_id || "").trim().toUpperCase();
+  const digits = raw.replace(/\D/g, "");
+  const isEntryCode = digits.length === 6 && !raw.startsWith("TBL-");
+  const numericId = Number(raw.replace(/^TBL-/, ""));
   const phone = canonPhone(customer_phone);
-  if (!Number.isInteger(numericId) || phone.length < 7) {
-    throw new HttpError(400, "Valid booking_id (e.g. TBL-1) and customer_phone are required.");
+  if ((!isEntryCode && !Number.isInteger(numericId)) || phone.length < 7) {
+    throw new HttpError(400, "Valid booking_id (e.g. TBL-1 or 6-digit Entry ID) and customer_phone are required.");
   }
   const [row] = await query(
-    `SELECT b.id, b.customer_phone, b.status, b.party_size, b.reservation_time, dt.zone
-     FROM restaurant_bookings b JOIN dining_tables dt ON dt.id = b.table_id WHERE b.id=$1`,
-    [numericId]
+    isEntryCode
+      ? `SELECT b.id, b.customer_phone, b.status, b.party_size, b.reservation_time, dt.zone
+         FROM restaurant_bookings b JOIN dining_tables dt ON dt.id = b.table_id WHERE b.entry_code=$1`
+      : `SELECT b.id, b.customer_phone, b.status, b.party_size, b.reservation_time, dt.zone
+         FROM restaurant_bookings b JOIN dining_tables dt ON dt.id = b.table_id WHERE b.id=$1`,
+    [isEntryCode ? digits : numericId]
   );
   if (!row || row.customer_phone !== phone) {
     throw new HttpError(404, "Restaurant reservation not found for that booking ID and phone number.");

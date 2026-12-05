@@ -112,7 +112,7 @@ TOOL_DECLARATIONS = [
     ),
     _fn(
         "cancel_table_booking",
-        "Cancel an existing restaurant table reservation using booking_id (e.g. TBL-1) and customer_phone.",
+        "Cancel an existing restaurant table reservation using booking_id (either TBL-1 or a 6-digit Entry ID like 797938) and customer_phone.",
         {"booking_id": {"type": S}, "customer_phone": {"type": S}},
         ["booking_id", "customer_phone"],
     ),
