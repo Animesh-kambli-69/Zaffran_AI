@@ -132,7 +132,7 @@ export default function VoiceConsole() {
           <div className="metrics-grid">
             <Metric label="P95 Latency" value={`${metrics.p95_latency_ms} ms`} />
             <Metric label="Turn Count" value={metrics.turn_count} />
-            <Metric label="Call Cost" value={`$${Number(metrics.total_cost_usd || 0).toFixed(4)}`} />
+            <Metric label="Call Cost" value={`₹${(Number(metrics.total_cost_usd || 0) * 85).toFixed(2)}`} />
             <Metric label="Resolved" value={metrics.resolved ? "Yes" : "No"} />
           </div>
         </section>

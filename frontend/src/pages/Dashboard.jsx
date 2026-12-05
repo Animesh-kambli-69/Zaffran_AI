@@ -52,8 +52,8 @@ export default function Dashboard() {
           <Metric label="Phone Calls" value={stats.phone_calls} />
           <Metric label="Resolved" value={stats.resolved_calls} />
           <Metric label="Human Handoffs" value={stats.handoffs} />
-          <Metric label="Cost / Resolved Call" value={`$${stats.cost_per_resolved_call_usd.toFixed(4)}`} />
-          <Metric label="Total Cost" value={`$${stats.total_cost_usd.toFixed(4)}`} />
+          <Metric label="Cost / Resolved Call" value={`₹${(Number(stats.cost_per_resolved_call_usd || 0) * 85).toFixed(2)}`} />
+          <Metric label="Total Cost" value={`₹${(Number(stats.total_cost_usd || 0) * 85).toFixed(2)}`} />
           <Metric label="Active Appointments" value={stats.appointments_active} />
           <Metric label="Open Slots" value={stats.open_slots} />
         </div>

@@ -61,7 +61,7 @@ export default function Calls() {
         <h2>Transcript</h2>
         {!selected ? <p className="muted">Select a call to view its transcript and tool trace.</p> : (
           <>
-            <p className="muted">{selected.call_id} • P95 {selected.p95_latency_ms ?? 0} ms • ${Number(selected.total_cost_usd || 0).toFixed(4)}</p>
+            <p className="muted">{selected.call_id} • P95 {selected.p95_latency_ms ?? 0} ms • ₹{(Number(selected.total_cost_usd || 0) * 85).toFixed(2)}</p>
             <div className="transcript transcript-small">
               {(selected.transcript || []).map((m, i) => <div key={i} className={`msg ${m.role === "caller" ? "caller" : "agent"}`}>{m.text}</div>)}
             </div>
