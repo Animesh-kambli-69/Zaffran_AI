@@ -126,6 +126,8 @@ export default function VoiceConciergePage() {
   });
 
   const [messages, setMessages] = useState(() => savedChat?.messages || []);
+  const messagesRef = useRef(messages);
+  useEffect(() => { messagesRef.current = messages; }, [messages]);
   const [inputText, setInputText] = useState("");
 
   // Dynamic Context Drawer state
@@ -377,8 +379,11 @@ export default function VoiceConciergePage() {
     ws.onmessage = (event) => {
       const d = JSON.parse(event.data);
       if (d.type === "session_started") {
-        addMessage("agent", d.greeting);
-        if (!pendingQueryRef.current) speakText(d.greeting);
+        // Don't repeat the welcome greeting if resuming an existing chat from the last 3 minutes
+        if (messagesRef.current.length === 0) {
+          addMessage("agent", d.greeting);
+          if (!pendingQueryRef.current) speakText(d.greeting);
+        }
       } else if (d.type === "agent_chunk") {
         setThinking(false);
       } else if (d.type === "turn_complete") {
