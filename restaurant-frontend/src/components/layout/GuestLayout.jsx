@@ -19,6 +19,9 @@ export default function GuestLayout({ title, children }) {
     <div
       style={{
         minHeight: "100vh",
+        width: "100%",
+        maxWidth: "100vw",
+        overflowX: "clip",
         backgroundColor: "#F7F8F6",
         color: "#17201C",
         display: "flex",
@@ -39,11 +42,12 @@ export default function GuestLayout({ title, children }) {
           style={{
             maxWidth: 880,
             margin: "0 auto",
-            padding: "14px 20px",
+            padding: "12px 14px",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: 12,
+            flexWrap: "wrap",
+            gap: 10,
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
