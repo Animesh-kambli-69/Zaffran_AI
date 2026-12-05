@@ -113,7 +113,7 @@ export default function GuestHome() {
           <Skeleton height="220px" />
         </div>
       ) : (
-        <div>
+        <div style={{ width: "100%", maxWidth: "100%", overflowX: "clip" }}>
           {/* Welcome & Upcoming Reservation Banner */}
           <div
             style={{
@@ -136,7 +136,7 @@ export default function GuestHome() {
                 margin: "4px 0 12px",
               }}
             >
-              Welcome to Ember &amp; Sage Bistro
+              Welcome to Zaffran &amp; Clay
             </h2>
 
             {upcoming ? (
@@ -167,7 +167,7 @@ export default function GuestHome() {
               </div>
             ) : (
               <div style={{ fontSize: 13.5, opacity: 0.92 }}>
-                742 Evergreen Terrace, Austin · Indoor Hearth &amp; Pet-Friendly Garden Patio
+                Bandra West, Mumbai · Main Dining Hall, Courtyard &amp; Spice Counter
               </div>
             )}
           </div>
@@ -190,7 +190,7 @@ export default function GuestHome() {
             >
               <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
                 <div style={{ fontSize: 28 }}>{personalizedOffer.icon}</div>
-                <div>
+                <div style={{ width: "100%", maxWidth: "100%", overflowX: "clip" }}>
                   <h4 style={{ margin: "0 0 4px", fontSize: 14, fontWeight: 700, color: personalizedOffer.textColor }}>
                     {personalizedOffer.title}
                   </h4>
@@ -255,20 +255,22 @@ export default function GuestHome() {
               </button>
             </div>
 
-            <form onSubmit={handleConciergeSubmit} style={{ display: "flex", gap: 8 }}>
+            <form onSubmit={handleConciergeSubmit} style={{ display: "flex", gap: 8, width: "100%", maxWidth: "100%" }}>
               <input
                 type="text"
-                placeholder="e.g., Book a patio table for 4 tomorrow at 7 PM, or ask about gluten-free dishes..."
+                placeholder="Book a table or ask about Jain/Veg dishes..."
                 value={queryInput}
                 onChange={(e) => setQueryInput(e.target.value)}
                 style={{
                   flex: 1,
+                  minWidth: 0,
+                  width: "100%",
                   height: 42,
-                  padding: "0 14px",
+                  padding: "0 12px",
                   borderRadius: 8,
                   border: "1px solid #E5EAE7",
                   backgroundColor: "#F7F8F6",
-                  fontSize: 13.5,
+                  fontSize: 14,
                   outline: "none",
                   color: "#17201C",
                 }}
@@ -276,8 +278,9 @@ export default function GuestHome() {
               <button
                 type="submit"
                 style={{
+                  flexShrink: 0,
                   height: 42,
-                  padding: "0 16px",
+                  padding: "0 14px",
                   borderRadius: 8,
                   border: "none",
                   backgroundColor: "#5B63C7",
@@ -315,7 +318,7 @@ export default function GuestHome() {
               onSelectCategory={setSelectedCategory}
             />
 
-            <div>
+            <div style={{ width: "100%", maxWidth: "100%", overflowX: "clip" }}>
               {filteredCatalog.map((info) => (
                 <ResortInfoCard
                   key={info.id}
