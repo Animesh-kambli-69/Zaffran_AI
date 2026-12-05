@@ -11,7 +11,9 @@ const ZONES = [
 export default function Appointments() {
   const [tableBookings, setTableBookings] = useState([]);
   const [tables, setTables] = useState([]);
+  const [holidays, setHolidays] = useState([]);
   const [newTable, setNewTable] = useState({ table_number: "", zone: "main_hall", capacity: 4 });
+  const [newHoliday, setNewHoliday] = useState({ holiday_date: "", reason: "" });
   const [msg, setMsg] = useState("");
   const [entryCode, setEntryCode] = useState("");
   const [checkInResult, setCheckInResult] = useState(null);
@@ -19,12 +21,14 @@ export default function Appointments() {
 
   async function load() {
     try {
-      const [b, t] = await Promise.all([
+      const [b, t, h] = await Promise.all([
         backend("/api/admin/restaurant/bookings"),
         backend("/api/admin/restaurant/tables"),
+        backend("/api/admin/restaurant/holidays"),
       ]);
       setTableBookings(b.bookings || []);
       setTables(t.tables || []);
+      setHolidays(h.holidays || []);
     } catch (err) {
       setMsg(`Load failed: ${err.message}`);
     }
@@ -81,6 +85,33 @@ export default function Appointments() {
       load();
     } catch (err) {
       setMsg(`Delete table failed: ${err.message}`);
+    }
+  }
+
+  async function addHoliday(e) {
+    e.preventDefault();
+    setMsg("");
+    try {
+      const res = await backend("/api/admin/restaurant/holidays", {
+        method: "POST",
+        body: JSON.stringify(newHoliday),
+      });
+      setMsg(`Marked ${res.holiday.holiday_date} closed (${res.holiday.reason}).`);
+      setNewHoliday({ holiday_date: "", reason: "" });
+      load();
+    } catch (err) {
+      setMsg(`Add holiday failed: ${err.message}`);
+    }
+  }
+
+  async function deleteHoliday(h) {
+    setMsg("");
+    try {
+      await backend(`/api/admin/restaurant/holidays/${h.id}`, { method: "DELETE" });
+      setMsg(`Removed holiday ${h.holiday_date}.`);
+      load();
+    } catch (err) {
+      setMsg(`Remove holiday failed: ${err.message}`);
     }
   }
 
@@ -221,6 +252,39 @@ export default function Appointments() {
               </li>
             ))}
           </ul>
+        </section>
+
+        <section className="card">
+          <h2>Holidays &amp; Closed Dates ({holidays.length})</h2>
+          <p className="muted" style={{ fontSize: "0.8rem", margin: "0 0 10px" }}>
+            AI Voice Concierge automatically blocks bookings on closed dates.
+          </p>
+          <form className="rag-form" onSubmit={addHoliday}>
+            <input
+              type="date"
+              value={newHoliday.holiday_date}
+              onChange={(e) => setNewHoliday({ ...newHoliday, holiday_date: e.target.value })}
+              required
+            />
+            <input
+              type="text"
+              placeholder="Reason (e.g. Diwali, Private Event)"
+              value={newHoliday.reason}
+              onChange={(e) => setNewHoliday({ ...newHoliday, reason: e.target.value })}
+              required
+            />
+            <button className="btn btn-primary" type="submit">Mark Closed</button>
+          </form>
+          {holidays.length > 0 && (
+            <ul className="log-list" style={{ marginTop: 10 }}>
+              {holidays.map((h) => (
+                <li key={h.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <span><strong>{h.holiday_date}</strong> • {h.reason}</span>
+                  <button className="btn btn-danger-small" onClick={() => deleteHoliday(h)}>Remove</button>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       </aside>
     </div>

@@ -4,11 +4,8 @@ import Dashboard from "./pages/Dashboard.jsx";
 import Calls from "./pages/Calls.jsx";
 import Appointments from "./pages/Appointments.jsx";
 import KnowledgeBase from "./pages/KnowledgeBase.jsx";
-import AssistantConfig from "./pages/AssistantConfig.jsx";
 import AuditAndWaitlist from "./pages/AuditAndWaitlist.jsx";
 import SelfImprove from "./pages/SelfImprove.jsx";
-import VoiceConsole from "./pages/VoiceConsole.jsx";
-import Settings from "./pages/Settings.jsx";
 
 const PAGES = [
   { id: "dashboard", label: "Overview", el: Dashboard },
@@ -17,9 +14,6 @@ const PAGES = [
   { id: "calls", label: "Call History", el: Calls },
   { id: "knowledge", label: "Menu & Knowledge", el: KnowledgeBase },
   { id: "improve", label: "Self-Improvement", el: SelfImprove },
-  { id: "assistant", label: "Voice & Integrations", el: AssistantConfig },
-  { id: "console", label: "Live Voice Test", el: VoiceConsole },
-  { id: "settings", label: "Settings", el: Settings },
 ];
 
 function currentPage() {

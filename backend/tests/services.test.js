@@ -146,10 +146,10 @@ test("MCP restaurant tools: edge cases, 90m overlap, capacity, book & cancel", a
   const huge = await handleMcp({ method: "tools/call", params: { name: "restaurant_check_availability", arguments: { party_size: 45, reservation_time: t0 } } });
   assert.equal(huge.result.isError, false);
   assert.equal(huge.result.content.available, false);
-  assert.match(huge.result.content.reason, /seats 6/i);
+  assert.match(huge.result.content.reason, /seats 12/i);
 
   // 3. Valid availability -> book -> 90m overlap rejected with 409 -> cancel -> available again
-  const avail = await handleMcp({ method: "tools/call", params: { name: "restaurant_check_availability", arguments: { party_size: 2, reservation_time: t0, zone: "patio" } } });
+  const avail = await handleMcp({ method: "tools/call", params: { name: "restaurant_check_availability", arguments: { party_size: 2, reservation_time: t0, zone: "courtyard" } } });
   assert.equal(avail.result.content.available, true);
   const tableId = avail.result.content.tables[0].table_id;
 

@@ -440,6 +440,15 @@ export async function checkTableAvailability({ party_size, reservation_time, zon
     throw new HttpError(400, "party_size must be a positive integer.");
   }
   const isoTime = parseFutureReservationTime(reservation_time);
+  const dateOnly = isoTime.slice(0, 10);
+  const [holiday] = await query("SELECT holiday_date, reason FROM restaurant_holidays WHERE holiday_date=$1", [dateOnly]);
+  if (holiday) {
+    return {
+      available: false,
+      tables: [],
+      reason: `Zaffran & Clay is closed on ${holiday.holiday_date} (${holiday.reason}). Please choose another date.`,
+    };
+  }
   const [{ max_cap }] = await query("SELECT COALESCE(MAX(capacity), 0)::int AS max_cap FROM dining_tables");
   if (size > max_cap) {
     return {
@@ -479,6 +488,11 @@ export async function createTableBooking({ table_id, customer_name, customer_pho
     throw new HttpError(400, "Valid table_id, customer_name, customer_phone (7+ digits), party_size, and reservation_time are required.");
   }
   const isoTime = parseFutureReservationTime(reservation_time);
+  const dateOnly = isoTime.slice(0, 10);
+  const [holiday] = await query("SELECT holiday_date, reason FROM restaurant_holidays WHERE holiday_date=$1", [dateOnly]);
+  if (holiday) {
+    throw new HttpError(409, `Zaffran & Clay is closed on ${holiday.holiday_date} (${holiday.reason}).`);
+  }
   const cleanCode = String(entry_code || "").replace(/\D/g, "").slice(0, 6) || String(crypto.randomInt(100000, 1000000));
   try {
     const out = await tx(async (q) => {
@@ -707,6 +721,35 @@ export async function adminDeleteTable(id) {
   await query("DELETE FROM restaurant_bookings WHERE table_id=$1", [numericId]);
   await query("DELETE FROM dining_tables WHERE id=$1", [numericId]);
   await audit(query, "dining_table_deleted", "admin", { table_id: numericId });
+  return { status: "deleted", id: numericId };
+}
+
+export async function adminListHolidays() {
+  const holidays = await query("SELECT id, holiday_date, reason FROM restaurant_holidays ORDER BY holiday_date ASC");
+  return { holidays };
+}
+
+export async function adminAddHoliday({ holiday_date, reason } = {}) {
+  const d = String(holiday_date || "").trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+    throw new HttpError(400, "Valid holiday_date (YYYY-MM-DD) is required.");
+  }
+  const r = String(reason || "Restaurant Closed").trim();
+  const [row] = await query(
+    `INSERT INTO restaurant_holidays (holiday_date, reason) VALUES ($1, $2)
+     ON CONFLICT (holiday_date) DO UPDATE SET reason = EXCLUDED.reason
+     RETURNING id, holiday_date, reason`,
+    [d, r]
+  );
+  await audit(query, "holiday_added", "admin", row);
+  return { holiday: row };
+}
+
+export async function adminDeleteHoliday(id) {
+  const numericId = Number(id);
+  if (!Number.isInteger(numericId)) throw new HttpError(400, "Valid holiday id is required.");
+  await query("DELETE FROM restaurant_holidays WHERE id=$1", [numericId]);
+  await audit(query, "holiday_deleted", "admin", { holiday_id: numericId });
   return { status: "deleted", id: numericId };
 }
 

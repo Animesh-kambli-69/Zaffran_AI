@@ -125,6 +125,12 @@ CREATE TABLE IF NOT EXISTS restaurant_waitlist (
   status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'notified', 'cancelled')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS restaurant_holidays (
+  id SERIAL PRIMARY KEY,
+  holiday_date TEXT NOT NULL UNIQUE,
+  reason TEXT NOT NULL DEFAULT 'Restaurant Closed',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS guest_users (
   id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,
@@ -206,7 +212,7 @@ export async function migrate() {
     ["C1", 2, "courtyard"],
     ["C2", 4, "courtyard"],
     ["S1", 4, "spice_counter"],
-    ["A1", 8, "maharaja_alcove"],
+    ["A1", 12, "maharaja_alcove"],
   ];
   for (const [num, cap, zone] of tables) {
     await query(
