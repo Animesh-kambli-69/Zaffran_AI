@@ -470,15 +470,7 @@ export default function VoiceConciergePage() {
 
   return (
     <GuestLayout title="Host & Concierge Desk">
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "minmax(0, 1.15fr) minmax(0, 0.95fr)",
-          gap: 20,
-          alignItems: "start",
-        }}
-        className="max-md:grid-cols-1"
-      >
+      <div className="concierge-grid">
         {/* LEFT: Editorial Voice Concierge */}
         <section
           style={{

@@ -1,45 +1,86 @@
 import React, { useEffect, useState } from "react";
 import { backend } from "../api.js";
 
+const ZONES = [
+  { value: "main_hall", label: "Main Dining Hall" },
+  { value: "courtyard", label: "Courtyard" },
+  { value: "spice_counter", label: "Spice Counter" },
+  { value: "maharaja_alcove", label: "Maharaja Alcove" },
+];
+
 export default function Appointments() {
-  const [bookings, setBookings] = useState([]);
-  const [slots, setSlots] = useState([]);
+  const [tableBookings, setTableBookings] = useState([]);
+  const [tables, setTables] = useState([]);
+  const [newTable, setNewTable] = useState({ table_number: "", zone: "main_hall", capacity: 4 });
   const [msg, setMsg] = useState("");
-  const [form, setForm] = useState({ full_name: "", phone_number: "", slot_id: "" });
   const [entryCode, setEntryCode] = useState("");
   const [checkInResult, setCheckInResult] = useState(null);
   const [checkInError, setCheckInError] = useState("");
 
   async function load() {
     try {
-      setBookings((await backend("/api/admin/bookings")).bookings || []);
-      setSlots((await backend("/api/admin/slots")).slots || []);
-    } catch (e) {
-      setMsg(e.message);
+      const [b, t] = await Promise.all([
+        backend("/api/admin/restaurant/bookings"),
+        backend("/api/admin/restaurant/tables"),
+      ]);
+      setTableBookings(b.bookings || []);
+      setTables(t.tables || []);
+    } catch (err) {
+      setMsg(`Load failed: ${err.message}`);
     }
   }
   useEffect(() => { load(); }, []);
 
-  async function cancel(b) {
-    if (!window.confirm(`Cancel ${b.booking_id} for ${b.customer_name}?`)) return;
+  async function cancelReservation(b) {
+    setMsg("");
     try {
-      await backend(`/api/admin/bookings/${encodeURIComponent(b.booking_id)}/cancel`, { method: "POST" });
-      setMsg(`${b.booking_id} cancelled.`);
+      await backend(`/api/admin/restaurant/bookings/${b.id}/cancel`, { method: "POST" });
+      setMsg(`Cancelled ${b.booking_id} (next matching waitlisted guest notified).`);
       load();
     } catch (e) {
       setMsg(`Cancel failed: ${e.message}`);
     }
   }
 
-  async function create(e) {
-    e.preventDefault();
+  async function deleteReservation(b) {
+    setMsg("");
     try {
-      const r = await backend("/api/admin/bookings", { method: "POST", body: JSON.stringify(form) });
-      setMsg(`Booked ${r.booking_id} on ${r.date_str} ${r.time_str}.`);
-      setForm({ full_name: "", phone_number: "", slot_id: "" });
+      await backend(`/api/admin/restaurant/bookings/${b.id}`, { method: "DELETE" });
+      setMsg(`Deleted reservation ${b.booking_id}.`);
       load();
-    } catch (e2) {
-      setMsg(`Booking failed: ${e2.message}`);
+    } catch (e) {
+      setMsg(`Delete failed: ${e.message}`);
+    }
+  }
+
+  async function addTable(e) {
+    e.preventDefault();
+    setMsg("");
+    try {
+      const res = await backend("/api/admin/restaurant/tables", {
+        method: "POST",
+        body: JSON.stringify({
+          table_number: newTable.table_number,
+          zone: newTable.zone,
+          capacity: Number(newTable.capacity),
+        }),
+      });
+      setMsg(`Added Table ${res.table.table_number} (${res.table.zone}, seats ${res.table.capacity}).`);
+      setNewTable({ table_number: "", zone: "main_hall", capacity: 4 });
+      load();
+    } catch (err) {
+      setMsg(`Add table failed: ${err.message}`);
+    }
+  }
+
+  async function deleteTable(t) {
+    setMsg("");
+    try {
+      await backend(`/api/admin/restaurant/tables/${t.id}`, { method: "DELETE" });
+      setMsg(`Deleted Table ${t.table_number}.`);
+      load();
+    } catch (err) {
+      setMsg(`Delete table failed: ${err.message}`);
     }
   }
 
@@ -62,22 +103,55 @@ export default function Appointments() {
   return (
     <div className="grid">
       <section className="card">
-        <div className="card-header"><h2>Appointments ({bookings.length})</h2><button className="btn btn-small" onClick={load}>Refresh</button></div>
+        <div className="card-header">
+          <div>
+            <h2>Table Reservations ({tableBookings.length})</h2>
+            <p className="muted" style={{ fontSize: "0.82rem", margin: "2px 0 0" }}>
+              90 min dining + 30 min cleaning turnover (2 hr slot per table)
+            </p>
+          </div>
+          <button className="btn btn-small" onClick={load}>Refresh</button>
+        </div>
         {msg && <p className="status-line">{msg}</p>}
         <table className="table">
-          <thead><tr><th>ID</th><th>Patient</th><th>Phone</th><th>When</th><th>Provider</th><th>Status</th><th /></tr></thead>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Entry ID</th>
+              <th>Guest</th>
+              <th>Phone</th>
+              <th>Table</th>
+              <th>When</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
           <tbody>
-            {bookings.map((b) => (
-              <tr key={b.booking_id}>
-                <td>{b.booking_id}</td><td>{b.customer_name}</td><td>{b.phone_number}</td>
-                <td>{b.date_str} {b.time_str}</td><td>{b.provider_name}</td>
-                <td className={b.status === "cancelled" ? "err" : "ok"}>{b.status}</td>
-                <td>{b.status !== "cancelled" && <button className="btn btn-danger-small" onClick={() => cancel(b)}>Cancel</button>}</td>
-              </tr>
-            ))}
+            {tableBookings.length === 0 ? (
+              <tr><td colSpan={8} className="muted">No table reservations yet.</td></tr>
+            ) : (
+              tableBookings.map((b) => (
+                <tr key={b.id}>
+                  <td>{b.booking_id}</td>
+                  <td><strong>{b.entry_id || "—"}</strong></td>
+                  <td>{b.customer_name} ({b.party_size})</td>
+                  <td>{b.customer_phone}</td>
+                  <td>{b.table_number} · {b.zone}</td>
+                  <td>{new Date(b.reservation_time).toLocaleString()}</td>
+                  <td className={b.status === "cancelled" ? "err" : "ok"}>{b.status}</td>
+                  <td style={{ display: "flex", gap: 6 }}>
+                    {b.status !== "cancelled" && (
+                      <button className="btn btn-small" onClick={() => cancelReservation(b)}>Cancel</button>
+                    )}
+                    <button className="btn btn-danger-small" onClick={() => deleteReservation(b)}>Delete</button>
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </section>
+
       <aside className="side-stack">
         <section className="card">
           <h2>Host Desk: Verify 6-Digit Entry ID</h2>
@@ -104,21 +178,49 @@ export default function Appointments() {
             </div>
           )}
         </section>
+
         <section className="card">
-          <h2>Book Manually</h2>
-          <form className="rag-form" onSubmit={create}>
-            <input type="text" placeholder="Full name" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} required />
-            <input type="text" placeholder="Phone (e.g. 555-0199)" value={form.phone_number} onChange={(e) => setForm({ ...form, phone_number: e.target.value })} required />
-            <select value={form.slot_id} onChange={(e) => setForm({ ...form, slot_id: e.target.value })} required>
-              <option value="">Select open slot…</option>
-              {slots.map((s) => <option key={s.id} value={s.id}>{s.id} — {s.date_str} {s.time_str} ({s.service_type})</option>)}
+          <h2>Add Dining Table</h2>
+          <p className="muted" style={{ fontSize: "0.8rem", margin: "0 0 10px" }}>
+            Standard slots: 90 min dining + 30 min cleaning buffer before next seating.
+          </p>
+          <form className="rag-form" onSubmit={addTable}>
+            <input
+              type="text"
+              placeholder="Table Number (e.g. M3, C3)"
+              value={newTable.table_number}
+              onChange={(e) => setNewTable({ ...newTable, table_number: e.target.value })}
+              required
+            />
+            <select
+              value={newTable.zone}
+              onChange={(e) => setNewTable({ ...newTable, zone: e.target.value })}
+            >
+              {ZONES.map((z) => <option key={z.value} value={z.value}>{z.label}</option>)}
             </select>
-            <button className="btn btn-accent" type="submit">Create Booking</button>
+            <input
+              type="number"
+              min={1}
+              max={20}
+              placeholder="Seats"
+              value={newTable.capacity}
+              onChange={(e) => setNewTable({ ...newTable, capacity: e.target.value })}
+              required
+            />
+            <button className="btn btn-accent" type="submit">Add Table</button>
           </form>
         </section>
+
         <section className="card">
-          <h2>Open Slots ({slots.length})</h2>
-          <ul className="log-list">{slots.map((s) => <li key={s.id}>{s.id} • {s.date_str} {s.time_str} • {s.provider_name}</li>)}</ul>
+          <h2>Floor Plan Tables ({tables.length})</h2>
+          <ul className="log-list">
+            {tables.map((t) => (
+              <li key={t.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <span><strong>{t.table_number}</strong> • {t.zone} • {t.capacity} seats</span>
+                <button className="btn btn-danger-small" onClick={() => deleteTable(t)}>Delete</button>
+              </li>
+            ))}
+          </ul>
         </section>
       </aside>
     </div>

@@ -457,8 +457,8 @@ export async function checkTableAvailability({ party_size, reservation_time, zon
         SELECT 1 FROM restaurant_bookings b
         WHERE b.table_id = dt.id
           AND b.status = 'confirmed'
-          AND b.reservation_time < ($2::timestamptz + interval '90 minutes')
-          AND (b.reservation_time + (b.duration_minutes || ' minutes')::interval) > $2::timestamptz
+          AND b.reservation_time < ($2::timestamptz + interval '120 minutes')
+          AND (b.reservation_time + ((b.duration_minutes + 30) || ' minutes')::interval) > $2::timestamptz
       )`;
   const validZones = ["main_hall", "courtyard", "spice_counter", "maharaja_alcove", "indoor", "patio"];
   if (zone && validZones.includes(String(zone).toLowerCase())) {
@@ -490,12 +490,12 @@ export async function createTableBooking({ table_id, customer_name, customer_pho
       const conflicts = await q(
         `SELECT id FROM restaurant_bookings
          WHERE table_id=$1 AND status='confirmed'
-           AND reservation_time < ($2::timestamptz + interval '90 minutes')
-           AND (reservation_time + (duration_minutes || ' minutes')::interval) > $2::timestamptz`,
+           AND reservation_time < ($2::timestamptz + interval '120 minutes')
+           AND (reservation_time + ((duration_minutes + 30) || ' minutes')::interval) > $2::timestamptz`,
         [tid, isoTime]
       );
       if (conflicts.length > 0) {
-        throw new HttpError(409, `Table ${tbl.table_number} is already reserved during that 90-minute window.`);
+        throw new HttpError(409, `Table ${tbl.table_number} is already reserved or in its 30-minute cleaning turnover window.`);
       }
       const [row] = await q(
         `INSERT INTO restaurant_bookings (table_id, customer_name, customer_phone, party_size, reservation_time, special_requests, entry_code)
@@ -633,12 +633,81 @@ export async function joinTableWaitlist({ customer_name, customer_phone, party_s
 
 export async function adminListTableBookings() {
   const bookings = await query(
-    `SELECT b.id, b.customer_name, b.customer_phone, b.party_size, b.reservation_time, b.status, b.special_requests,
+    `SELECT b.id, b.customer_name, b.customer_phone, b.party_size, b.reservation_time, b.status, b.special_requests, b.entry_code,
             dt.table_number, dt.zone, dt.capacity
      FROM restaurant_bookings b JOIN dining_tables dt ON dt.id = b.table_id
      ORDER BY b.reservation_time DESC LIMIT 100`
   );
-  return { count: bookings.length, bookings };
+  return {
+    count: bookings.length,
+    bookings: bookings.map((b) => ({
+      ...b,
+      booking_id: `TBL-${b.id}`,
+      entry_id: b.entry_code ? `#${b.entry_code}` : null,
+    })),
+  };
+}
+
+export async function adminCancelTableBooking(id) {
+  const numericId = Number(String(id || "").toUpperCase().replace(/^TBL-/, ""));
+  if (!Number.isInteger(numericId)) throw new HttpError(400, "Valid booking ID is required.");
+  const [row] = await query(
+    `SELECT b.id, b.customer_phone, b.status, b.party_size, dt.zone
+     FROM restaurant_bookings b JOIN dining_tables dt ON dt.id = b.table_id WHERE b.id=$1`,
+    [numericId]
+  );
+  if (!row) throw new HttpError(404, "Reservation not found.");
+  await query("UPDATE restaurant_bookings SET status='cancelled' WHERE id=$1", [row.id]);
+  await audit(query, "table_booking_cancelled", "admin", { booking_id: `TBL-${row.id}` });
+  const [nextWait] = await query(
+    `SELECT id, customer_name, customer_phone FROM restaurant_waitlist
+     WHERE status='waiting' AND party_size <= $1 AND (zone IS NULL OR zone = $2)
+     ORDER BY created_at ASC LIMIT 1`,
+    [row.party_size, row.zone]
+  );
+  if (nextWait) {
+    await query("UPDATE restaurant_waitlist SET status='notified' WHERE id=$1", [nextWait.id]);
+    notifyBookingSms(nextWait.customer_phone, `Zaffran & Clay: A table in ${row.zone} just opened up! Reply or call us to claim your spot.`);
+    await audit(query, "waitlist_notified", "admin", { waitlist_id: nextWait.id, customer_name: nextWait.customer_name });
+  }
+  return { status: "cancelled", booking_id: `TBL-${row.id}` };
+}
+
+export async function adminDeleteTableBooking(id) {
+  const numericId = Number(String(id || "").toUpperCase().replace(/^TBL-/, ""));
+  if (!Number.isInteger(numericId)) throw new HttpError(400, "Valid booking ID is required.");
+  await query("DELETE FROM restaurant_bookings WHERE id=$1", [numericId]);
+  await audit(query, "table_booking_deleted", "admin", { booking_id: `TBL-${numericId}` });
+  return { status: "deleted", booking_id: `TBL-${numericId}` };
+}
+
+export async function adminListTables() {
+  const tables = await query("SELECT id, table_number, zone, capacity FROM dining_tables ORDER BY zone, table_number");
+  return { tables };
+}
+
+export async function adminCreateTable({ table_number, zone, capacity } = {}) {
+  const num = String(table_number || "").trim().toUpperCase();
+  const z = String(zone || "main_hall").trim().toLowerCase();
+  const cap = Number(capacity);
+  if (!num || !Number.isInteger(cap) || cap < 1 || cap > 20) {
+    throw new HttpError(400, "table_number and capacity (1-20) are required.");
+  }
+  const [row] = await query(
+    "INSERT INTO dining_tables (table_number, zone, capacity) VALUES ($1, $2, $3) RETURNING id, table_number, zone, capacity",
+    [num, z, cap]
+  );
+  await audit(query, "dining_table_created", "admin", row);
+  return { table: row };
+}
+
+export async function adminDeleteTable(id) {
+  const numericId = Number(id);
+  if (!Number.isInteger(numericId)) throw new HttpError(400, "Valid table id is required.");
+  await query("DELETE FROM restaurant_bookings WHERE table_id=$1", [numericId]);
+  await query("DELETE FROM dining_tables WHERE id=$1", [numericId]);
+  await audit(query, "dining_table_deleted", "admin", { table_id: numericId });
+  return { status: "deleted", id: numericId };
 }
 
 export async function adminListWaitlist() {
