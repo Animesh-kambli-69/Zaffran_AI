@@ -1,5 +1,5 @@
 ZAFFRAN & CLAY (BANDRA WEST, MUMBAI) — AI VOICE AGENT DEMO SCRIPT
-Dimensity Labs / GDG VCET PS-01 Submission (5-Minute Walkthrough)
+5-Minute Full System Walkthrough
 =================================================================
 
 PRE-DEMO PREP (2 Minutes Before)

@@ -1,6 +1,5 @@
 # Zaffran & Clay — AI Voice Concierge & Restaurant Operations Platform
 
-> **Dimensity Labs / GDG VCET PS-01 · AI Voice Agent Challenge**  
 > **Understand · Act · Verify · Recover · Improve**
 
 A production-ready, multilingual **AI Voice Restaurant Receptionist & Host Operations Platform** for **Zaffran & Clay (Bandra West, Mumbai)**. Guests speak naturally in **Indian English (`en-IN`), Hindi (`hi-IN`), Marathi (`mr-IN`), or Hinglish** via browser voice or phone (Twilio) to ask grounded menu/FAQ questions, check live PostgreSQL table availability, book or cancel reservations, join the waitlist, and receive a **6-digit Entry ID** — backed by **Model Context Protocol (MCP)** tools, deterministic database locking, and an operator-approved **Self-Improving Loop**.
