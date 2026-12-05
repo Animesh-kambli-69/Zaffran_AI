@@ -1,0 +1,97 @@
+ZAFFRAN & CLAY (BANDRA WEST, MUMBAI) — AI VOICE AGENT DEMO SCRIPT
+Dimensity Labs / GDG VCET PS-01 Submission (5-Minute Walkthrough)
+=================================================================
+
+PRE-DEMO PREP (2 Minutes Before)
+--------------------------------
+1. Open both Render /health URLs in background tabs so both services are warm (zero cold-start delay).
+2. Open 2 browser tabs side-by-side:
+   - Tab 1: Guest Website (restaurant-frontend on Vercel) -> Sign in with 1-click Demo Login (aarav@zaffranandclay.in).
+   - Tab 2: Admin Host Ledger (frontend on Vercel).
+
+-----------------------------------------------------------------
+PART 1: LIVE RAG KNOWLEDGE BASE EDIT (0:00 - 0:45)
+Proves: Grounded AI, zero hallucinations, instant KB updates.
+-----------------------------------------------------------------
+1. In Admin -> Menu & Knowledge, click View / Edit on the restaurant menu/FAQ file.
+2. Add this line at the bottom:
+   "Tonight's Chef Special: Truffle Dal Makhani — ₹850 (Pure Veg, Gluten-Free)."
+   Click Save & Re-index.
+3. Switch to Guest App -> AI Voice Concierge, tap the orb, and speak:
+   SAY: "What is tonight's Chef Special and how much is it?"
+   -> Point out: AI answers accurately from the live RAG index (₹850, Pure Veg, Gluten-Free).
+4. Test an out-of-KB question:
+   SAY: "Do you sell iPhones or car tires?"
+   -> Point out: Zero hallucination — politely declines.
+
+-----------------------------------------------------------------
+PART 2: MULTILINGUAL NEURAL VOICE + BARGE-IN (0:45 - 1:30)
+Proves: Natural Indian Neural TTS (en-IN / hi-IN / mr-IN) + real-time interruption.
+-----------------------------------------------------------------
+1. Switch the language pill to हिंदी (or मराठी) and speak:
+   SAY (Hindi): "क्या आपके पास जैन खाना उपलब्ध है?"
+   SAY (Marathi): "तुमच्याकडे जैन जेवण मिळेल का?"
+   -> Point out: Natural Microsoft Neural Voice (hi-IN-SwaraNeural / mr-IN-AarohiNeural)
+      and the right-hand Dietary Menu auto-filters to Jain dishes.
+2. Demonstrate Barge-In:
+   -> While the agent is speaking mid-sentence, tap the orb / interrupt it.
+   -> Point out: Audio stops instantaneously and switches to listening.
+
+-----------------------------------------------------------------
+PART 3: END-TO-END TABLE BOOKING + QR PASS + 6-DIGIT ENTRY ID (1:30 - 2:30)
+Proves: Real MCP tool calling, deterministic PostgreSQL persistence, zero false confirmations.
+-----------------------------------------------------------------
+1. Switch back to EN and click an open table on the Live Floor Plan (e.g., M2 or S1) or speak:
+   SAY: "Book Table M2 for 4 guests tomorrow at 8 PM."
+   -> Point out:
+      - AI checks PostgreSQL via MCP (check_table_availability), enforcing the 90-min dining
+        + 30-min cleaning turnover (2-hour slot per table).
+      - Immediately shows the QR Code on screen and says:
+        "Your booking will be confirmed after scanning the QR code..."
+      - Never claims confirmed before verification.
+2. Click "I've Scanned the QR Code" (or SAY: "Scanned").
+   -> Point out:
+      - Backend commits the booking with FOR UPDATE double-booking protection.
+      - Issues a unique 6-digit Entry ID (e.g., #482910).
+      - Shows the Apple Wallet Reservation Pass.
+      - Open Guest -> Reservations to show the persisted Entry ID badge.
+      - (Optional) Open Developer / MCP Inspector at the bottom to show live MCP tool traces.
+
+-----------------------------------------------------------------
+PART 4: HOST DESK CHECK-IN, FLOOR PLAN & HOLIDAYS (2:30 - 3:20)
+Proves: Operational readiness and real restaurant management.
+-----------------------------------------------------------------
+1. Switch to Admin -> Reservations & Check-In.
+2. Enter the 6-digit Entry ID in "Host Desk: Verify 6-Digit Entry ID" -> click Check In.
+   -> Point out: Green "VERIFIED & CHECKED IN" confirmation.
+3. Briefly point out:
+   - Table Reservations ledger (Cancel / Delete buttons).
+   - Add / Delete Floor Plan Tables (up to 12-20 seats).
+   - Holidays & Closed Dates (mark a date closed -> AI automatically blocks bookings on closed dates).
+
+-----------------------------------------------------------------
+PART 5: WAITLIST + CANCELLATION WITH 15% FEE (3:20 - 4:15)
+Proves: Failure recovery, policy enforcement, waitlist automation.
+-----------------------------------------------------------------
+1. In Guest -> AI Voice Concierge, try booking the same table & time again:
+   -> AI explains it is full (or in the 30-min cleaning turnover) and adds the guest to the Waitlist.
+2. Show the guest in Admin -> Waitlist & Audit (alongside the immutable Audit Log).
+3. Cancel the booking via voice:
+   SAY: "Cancel my booking [6-digit Entry ID]."
+   -> Point out: AI discloses the 15% cancellation fee and asks for explicit confirmation.
+   SAY: "Yes, proceed."
+   -> Point out: Booking is cancelled in PostgreSQL and the next waitlisted guest is
+      automatically marked "notified".
+
+-----------------------------------------------------------------
+PART 6: OBSERVABILITY, COST (INR) & SELF-IMPROVING LOOP (4:15 - 5:00)
+Proves: Headline metric (Cost per Successfully Resolved Call) + Innovation Track.
+-----------------------------------------------------------------
+1. Open Admin -> Overview:
+   -> Highlight Cost per Successfully Resolved Call (in ₹), P95 Latency, and Resolution Rate.
+2. Open Admin -> Call History:
+   -> Show full call transcripts, tool logs, and per-call cost in ₹.
+3. Open Admin -> Self-Improvement:
+   -> Click "Analyze Failed/Escalated Calls" -> show draft KB/prompt proposal.
+   -> Click Approve (operator-in-the-loop) and highlight 1-Click Rollback so production
+      behavior is never silently overwritten.

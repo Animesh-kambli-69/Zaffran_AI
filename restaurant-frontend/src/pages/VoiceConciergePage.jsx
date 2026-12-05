@@ -513,6 +513,31 @@ export default function VoiceConciergePage() {
                   </button>
                 ))}
               </div>
+              {messages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMessages([]);
+                    setQrPass(null);
+                    setConfirmedPass(null);
+                    setToolTrace([]);
+                    setStatusPill("");
+                    try { sessionStorage.removeItem(CHAT_STORAGE_KEY); } catch { /* ignore */ }
+                  }}
+                  style={{
+                    padding: "5px 10px",
+                    borderRadius: 999,
+                    border: "1px solid #E5DCD0",
+                    backgroundColor: "#FFFFFF",
+                    color: "#6E655D",
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  Clear Chat
+                </button>
+              )}
               {connected && (
                 <>
                   <span style={{ fontSize: 12, fontWeight: 700, color: "#1F5E48", backgroundColor: "#E6F0EA", padding: "5px 10px", borderRadius: 999 }}>
