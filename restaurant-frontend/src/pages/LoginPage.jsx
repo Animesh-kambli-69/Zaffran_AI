@@ -80,7 +80,7 @@ export default function LoginPage() {
           </div>
 
           <h2 style={{ fontFamily: "'Plus Jakarta Sans', sans-serif", fontSize: 22, fontWeight: 800, color: "#17201C", margin: "0 0 6px" }}>
-            {mode === "login" ? "Welcome Back to Ember & Sage" : "Join Ember & Sage Bistro"}
+            {mode === "login" ? "Welcome Back to Zaffran & Clay" : "Join Zaffran & Clay"}
           </h2>
           <p style={{ fontSize: 13.5, color: "#66716C", margin: "0 0 20px" }}>
             {mode === "login"
@@ -121,7 +121,7 @@ export default function LoginPage() {
               <input
                 type="email"
                 required
-                placeholder="guest@emberandsage.com"
+                placeholder="aarav@zaffranandclay.in"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full h-10 px-3.5 rounded-lg border border-gray-200 text-sm text-gray-900 outline-none focus:border-emerald-600"

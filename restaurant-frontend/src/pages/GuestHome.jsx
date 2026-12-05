@@ -95,7 +95,7 @@ export default function GuestHome() {
     };
   } else {
     personalizedOffer = {
-      title: "Golden Hour at Ember Lounge",
+      title: "Golden Hour at Zaffran Lounge",
       description: "Join us Tue–Fri from 5 PM – 6:30 PM for half-price wood-fired bruschetta and signature spritzes.",
       icon: "🍸",
       color: "#FFFBEB",
