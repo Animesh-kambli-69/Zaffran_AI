@@ -144,37 +144,42 @@ export default function Appointments() {
           <button className="btn btn-small" onClick={load}>Refresh</button>
         </div>
         {msg && <p className="status-line">{msg}</p>}
-        <table className="table">
+        <table className="table" style={{ tableLayout: "fixed", width: "100%" }}>
           <thead>
             <tr>
-              <th>ID</th>
-              <th>Entry ID</th>
-              <th>Guest</th>
-              <th>Phone</th>
-              <th>Table</th>
-              <th>When</th>
-              <th>Status</th>
-              <th>Actions</th>
+              <th style={{ width: "16%" }}>Booking</th>
+              <th style={{ width: "24%" }}>Guest</th>
+              <th style={{ width: "26%" }}>Table &amp; Time</th>
+              <th style={{ width: "14%" }}>Status</th>
+              <th style={{ width: "20%" }}>Actions</th>
             </tr>
           </thead>
           <tbody>
             {tableBookings.length === 0 ? (
-              <tr><td colSpan={8} className="muted">No table reservations yet.</td></tr>
+              <tr><td colSpan={5} className="muted">No table reservations yet.</td></tr>
             ) : (
               tableBookings.map((b) => (
                 <tr key={b.id}>
-                  <td>{b.booking_id}</td>
-                  <td><strong>{b.entry_id || "—"}</strong></td>
-                  <td>{b.customer_name} ({b.party_size})</td>
-                  <td>{b.customer_phone}</td>
-                  <td>{b.table_number} · {b.zone}</td>
-                  <td>{new Date(b.reservation_time).toLocaleString()}</td>
+                  <td>
+                    <div><strong>{b.booking_id}</strong></div>
+                    <div className="muted" style={{ fontSize: "0.78rem" }}>{b.entry_id || "—"}</div>
+                  </td>
+                  <td>
+                    <div>{b.customer_name} ({b.party_size})</div>
+                    <div className="muted" style={{ fontSize: "0.78rem" }}>{b.customer_phone}</div>
+                  </td>
+                  <td>
+                    <div>{b.table_number} · {b.zone}</div>
+                    <div className="muted" style={{ fontSize: "0.78rem" }}>{new Date(b.reservation_time).toLocaleString()}</div>
+                  </td>
                   <td className={b.status === "cancelled" ? "err" : "ok"}>{b.status}</td>
-                  <td style={{ display: "flex", gap: 6 }}>
-                    {b.status !== "cancelled" && (
-                      <button className="btn btn-small" onClick={() => cancelReservation(b)}>Cancel</button>
-                    )}
-                    <button className="btn btn-danger-small" onClick={() => deleteReservation(b)}>Delete</button>
+                  <td>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {b.status !== "cancelled" && (
+                        <button className="btn btn-small" onClick={() => cancelReservation(b)}>Cancel</button>
+                      )}
+                      <button className="btn btn-danger-small" onClick={() => deleteReservation(b)}>Delete</button>
+                    </div>
                   </td>
                 </tr>
               ))
