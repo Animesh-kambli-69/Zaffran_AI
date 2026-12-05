@@ -24,8 +24,8 @@ export default function ResortInfoCard({ info, onClick }) {
         e.currentTarget.style.transform = "translateY(0)";
       }}
     >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 6 }}>
-        <div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 8, marginBottom: 6 }}>
+        <div style={{ minWidth: 0, flex: "1 1 160px" }}>
           <span style={{ fontSize: 11, fontWeight: 700, color: "#167A65", textTransform: "uppercase", letterSpacing: "0.04em" }}>
             {info.category}
           </span>
@@ -33,14 +33,14 @@ export default function ResortInfoCard({ info, onClick }) {
             {info.title}
           </h4>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, maxWidth: "100%" }}>
           {info.badge && (
-            <span style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 6, backgroundColor: "#F0F7F4", color: "#167A65" }}>
+            <span style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 6, backgroundColor: "#F0F7F4", color: "#167A65", maxWidth: "100%", whiteSpace: "normal", wordBreak: "break-word" }}>
               {info.badge}
             </span>
           )}
           {info.price && (
-            <span style={{ fontSize: 14, fontWeight: 800, color: "#17201C" }}>{info.price}</span>
+            <span style={{ fontSize: 14, fontWeight: 800, color: "#17201C", whiteSpace: "nowrap" }}>{info.price}</span>
           )}
         </div>
       </div>
