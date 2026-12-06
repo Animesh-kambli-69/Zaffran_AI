@@ -52,7 +52,7 @@ flowchart LR
 | **`frontend/`** | React + Vite | `3000` | Vercel | **Admin Host Ledger**: Overview KPIs (Cost per Resolved Call in ₹, P95 Latency), Reservations & 6-Digit Entry ID Check-In, Add/Delete Floor Plan Tables, Holidays & Closed Dates, Waitlist & Audit Log, Call History & Transcripts, Live RAG Knowledge Base Editor, Self-Improvement Approval & 1-Click Rollback. |
 | **`ai-agent/`** | Python 3.11 + FastAPI | `8002` | Render (US) | WebSocket voice runtime, Gemini 2.5 Flash / Ollama LLM, Semantic RAG, Semantic Prompt Cache, Prompt-Injection Pre-Filter, Channel-Scoped MCP Tool Execution, Free Microsoft Neural TTS (`POST /api/tts/speak`), Twilio Voice & Media Streams (`faster-whisper` + `edge-tts`), Self-Improving Loop. |
 | **`backend/`** | Node.js + Express + PostgreSQL | `8000` | Render | Deterministic REST API, JSON-RPC 2.0 MCP Server (`POST /mcp`), 120-min turnover (`90 min` dining + `30 min` cleaning buffer) & `FOR UPDATE` double-booking guard, Holiday closure enforcement, Waitlist auto-notification, Guest Auth, OTP verification, Twilio SMS, Audit Log. |
-| **`docs/`** | Markdown + Text | — | Repo | [Architecture](docs/architecture.md), [API & MCP Reference](docs/api-reference.md), [Project Plan](docs/project-plan.md), [Procedures](docs/procedures.md), [Deployment](docs/deployment.md), [Performance Report](docs/performance-report.md), [5-Min Demo Script](docs/demo-script.txt). |
+| **`docs/`** | Markdown + Text | — | Repo | [Architecture](docs/architecture.md), [API & MCP Reference](docs/api-reference.md), [Procedures](docs/procedures.md), [Deployment](docs/deployment.md), [Performance Report](docs/performance-report.md), [5-Min Demo Script](docs/demo-script.txt). |
 
 ---
 

@@ -1,229 +1,170 @@
-# System Architecture — Zaffran & Clay AI Voice Concierge
+# System Architecture — Zaffran & Clay AI Voice Platform
 
-This document explains **how the entire system fits together**, **what every folder and file does**, and **how a voice call flows from start to finish** in simple, clear terms.
-
----
-
-## 1. The Big Picture (In 10 Seconds)
-
-The project is split into **4 independent apps** so each one can be developed, scaled, or hosted on its own server:
-
-1. **Guest Website (`restaurant-frontend/`, Port `3001`)** — What diners see. They browse **Zaffran & Clay (Mumbai)**, pick **EN | हिंदी | मराठी | Auto**, tap the breathing orb to speak, watch the live floor plan update, and get a digital reservation pass.
-2. **Admin Dashboard (`frontend/`, Port `3000`)** — What restaurant staff see. They upload menu/policy PDFs to the Knowledge Base, inspect call transcripts, view latency/cost KPIs, and manage bookings & webhooks.
-3. **AI Voice Brain (`ai-agent/`, Port `8002`)** — Python FastAPI server. It listens over WebSocket, searches approved RAG documents, calls **Gemini** (or free local **Ollama**), enforces safety guardrails, and calls backend tools via **MCP**.
-4. **Backend & Database (`backend/`, Port `8000`)** — Node.js Express server + **PostgreSQL**. It is the single source of truth for dining tables, bookings, guest accounts, OTP verification, SMS notifications, and analytics.
-
-> **Core Design Rule:** Static facts (menu, prices, Jain/Halal policies, hours) live in **RAG**. Live changing data (which tables are free, bookings, guest profiles) lives in **PostgreSQL**. The AI never guesses live availability and never claims a booking succeeded without PostgreSQL confirmation.
+This document explains how the entire **Zaffran & Clay** AI Voice Concierge platform works in plain, simple English — from the moment a guest speaks into their microphone (or calls on a phone) to the moment a table is booked in PostgreSQL and verified at the restaurant door.
 
 ---
 
-## 2. System Architecture Diagram
+## 1. The Big Picture (4 Independent Apps)
+
+Instead of putting everything into one giant project, the system is split into **4 small, independent apps** that talk to each other over the internet:
+
+1. **Guest Website (`restaurant-frontend/`)** — What diners open on their phone or laptop to browse the menu, see the live floor plan, talk to the AI receptionist, scan the booking QR, and view their reservation pass.
+2. **Admin Host Ledger (`frontend/`)** — What restaurant staff and managers open to check in guests using their 6-digit Entry ID, add/delete tables, mark holidays, view the waitlist, edit the Knowledge Base, and monitor call costs (in ₹).
+3. **AI Voice Brain (`ai-agent/`)** — The Python FastAPI server that handles live voice conversations, converts text to natural Indian voices (English, Hindi, Marathi), searches the Knowledge Base (RAG), talks to Gemini 2.5 Flash (or local Ollama), and calls backend tools.
+4. **Backend & Database Server (`backend/`)** — The Node.js Express server connected to PostgreSQL (Neon in production, embedded PGlite locally). It is the **single source of truth** for tables, bookings, holidays, waitlist, guest accounts, audit logs, and Twilio SMS.
 
 ```mermaid
-flowchart TB
-    subgraph Users["1. Frontends (Browser & Phone)"]
-        Guest["Guest Website (:3001)\nrestaurant-frontend/\nVoice Orb · EN/HI/MR · Floor Plan"]
-        Admin["Admin Dashboard (:3000)\nfrontend/\nKPIs · Call Logs · RAG PDF Upload"]
-        Phone["Phone Caller (Optional)\nTwilio Voice / Media Streams"]
-    end
+flowchart LR
+  Guest["1. Guest Website<br/>(restaurant-frontend · Vercel)"]
+  Admin["2. Admin Dashboard<br/>(frontend · Vercel)"]
+  Phone["Phone Caller<br/>(Twilio Voice)"]
+  AI["3. AI Voice Brain<br/>(ai-agent · Render US)"]
+  Backend["4. Backend & MCP Server<br/>(backend · Render)"]
+  DB[("PostgreSQL Database<br/>(Neon / PGlite)")]
 
-    subgraph AI["2. AI Voice Agent (:8002 · Python FastAPI)"]
-        Gateway["WebSocket & Telephony Gateway\n/ws/public-call · /ws/call · /twilio/stream"]
-        Guard["Orchestrator + Code Guardrails\nReply Guard · Confirmation Gate · Identity Gate"]
-        LLM["LLM Engine\nGemini 2.5 Flash/Pro\nor Free Local Ollama"]
-        RAG["Grounded RAG\n.md / .txt / .pdf\nCached Embeddings + TF-IDF"]
-        Voice["Voice Pipeline (Phone)\nfaster-whisper + edge-tts (Free)\nor Deepgram + Cartesia/ElevenLabs"]
-        Sessions["Session Store\nRedis (Prod) / Memory (Dev)"]
-    end
-
-    subgraph Core["3. Express Backend & MCP (:8000 · Node.js)"]
-        MCP["MCP Server (JSON-RPC 2.0)\nPOST /mcp"]
-        REST["REST API\n/api/auth · /api/guest · /api/admin"]
-        SMS["Twilio SMS\nOTP & Booking Confirmations"]
-        DB[("PostgreSQL (Neon / Prod)\nor PGlite (Local Dev)")]
-    end
-
-    Guest <-->|"WebSocket (Voice/Text)"| Gateway
-    Guest <-->|"HTTPS REST (Auth, Floor Plan, Menu)"| REST
-    Admin <-->|"HTTPS REST (X-Admin-Key)"| REST
-    Admin <-->|"HTTPS REST (RAG & Assistant Config)"| Gateway
-    Phone <-->|"Twilio Webhooks / Media Stream"| Gateway
-
-    Gateway <--> Guard
-    Gateway <--> Voice
-    Guard <--> LLM
-    Guard <--> RAG
-    Guard <--> Sessions
-    Guard <-->|"JSON-RPC 2.0 (X-Internal-Key)"| MCP
-
-    MCP <-->|"SQL Transactions (FOR UPDATE)"| DB
-    REST <--> DB
-    REST --> SMS
+  Guest <-->|"Live Chat & Neural Audio (WebSocket + HTTP)"| AI
+  Guest <-->|"Login, Floor Plan & Reservations (REST)"| Backend
+  Admin <-->|"Bookings, Tables, Holidays, Audit (REST)"| Backend
+  Admin <-->|"Edit Menu/FAQ & Approve AI Fixes (REST)"| AI
+  Phone <-->|"Live Phone Audio (Twilio Media Streams)"| AI
+  AI <-->|"Tool Calls: Check/Book/Cancel (MCP)"| Backend
+  Backend <-->|"Read/Write Rows & Locks (SQL)"| DB
 ```
+
+**Why 4 separate folders?**
+- Each folder has its own `.env.example` and `Dockerfile`.
+- You can host the 2 React frontends for free on **Vercel** and the 2 backend servers on **Render** without them getting tangled together.
 
 ---
 
-## 3. Complete File Structure (What Every File Does)
+## 2. How a Voice Conversation Works (Step-by-Step)
 
-```text
-Voice assistent proj/
-├── README.md                                  # Quick-start guide for the whole repo
-├── .gitignore                                 # Ignores .env, node_modules, .venv, dist, caches
-│
-├── backend/                                   # NODE.JS + EXPRESS + POSTGRESQL (Port 8000)
-│   ├── .env.example                           # Backend-only env vars (DATABASE_URL, keys, Twilio SMS)
-│   ├── package.json                           # Scripts: npm run dev, npm start, npm test
-│   ├── Dockerfile                             # Standalone container image for backend
-│   ├── src/
-│   │   ├── server.js                          # Entry point: runs migrations, starts HTTP server
-│   │   ├── app.js                             # Express app, CORS (localhost + CORS_ORIGIN), headers
-│   │   ├── db/
-│   │   │   ├── index.js                       # Connects to PostgreSQL (pg) or local PGlite
-│   │   │   ├── schema.js                      # All SQL tables, unique double-booking indexes, zones
-│   │   │   └── seed-restaurant.js             # Seeds Zaffran & Clay (Mumbai) tables, guests & bookings
-│   │   ├── middleware/
-│   │   │   ├── auth.js                        # Checks X-Admin-Key (admin) & X-Internal-Key (agent)
-│   │   │   ├── asyncHandler.js                # Clean async error wrapper for Express routes
-│   │   │   └── errorHandler.js                # Maps HttpError to clean JSON responses
-│   │   ├── routes/
-│   │   │   ├── index.js                       # Mounts all route modules
-│   │   │   ├── mcp.routes.js                  # POST /mcp (JSON-RPC 2.0 Model Context Protocol)
-│   │   │   ├── guest.routes.js                # /api/auth/* & /api/guest/* (login, floor-plan, menu, bookings)
-│   │   │   ├── admin.routes.js                # /api/admin/* (slots, clinic & restaurant bookings)
-│   │   │   ├── calls.routes.js                # /api/calls (save & list call transcripts + tool logs)
-│   │   │   ├── handoffs.routes.js             # /api/handoffs (human escalation tickets)
-│   │   │   ├── settings.routes.js             # /api/settings (clinic/restaurant name, greeting, phone)
-│   │   │   ├── stats.routes.js                # /api/stats (P95 latency, resolution rate, cost/call)
-│   │   │   ├── audit.routes.js                # /api/audit (security & booking audit trail)
-│   │   │   └── health.routes.js               # GET /health (DB ping & service status)
-│   │   ├── services/
-│   │   │   ├── index.js                       # Core booking, 90-min overlap check, OTP, handoff & stats logic
-│   │   │   ├── guest.service.js               # Guest auth (scrypt), preferences, Indian menu catalog
-│   │   │   ├── mcp.service.js                 # MCP tool schemas & JSON-RPC 2.0 dispatcher
-│   │   │   └── sms.service.js                 # Sends Twilio SMS (or console log in dev)
-│   │   └── utils/
-│   │       ├── crypto.js                      # sha256 & timing-safe comparison
-│   │       └── httpError.js                   # Typed HTTP error class
-│   └── tests/
-│       └── services.test.js                   # 13 automated PostgreSQL, OTP & MCP edge-case tests
-│
-├── ai-agent/                                  # PYTHON + FASTAPI + LLM + RAG (Port 8002)
-│   ├── .env.example                           # Agent-only env vars (GEMINI_API_KEY / OLLAMA, Redis, Twilio)
-│   ├── requirements.txt                       # FastAPI, uvicorn, httpx, pypdf, redis, faster-whisper, edge-tts
-│   ├── pytest.ini                             # Pytest configuration
-│   ├── Dockerfile                             # Standalone container image for AI agent
-│   ├── server.py                              # FastAPI app: /ws/public-call, /ws/call, /api/rag/*, /api/assistant/*
-│   ├── llm_orchestrator.py                    # Multi-turn LLM tool loop + Reply Guard + Confirmation Gate
-│   ├── session.py                             # SessionState dataclass (identity, history, mutations, known IDs)
-│   ├── session_store.py                       # RedisStore (prod) / MemoryStore (dev) for shared call state
-│   ├── config_store.py                        # Saves assistant persona, custom HTTP tools & event webhooks
-│   ├── telephony.py                           # Twilio Voice webhooks (/twilio/voice, /gather, /status)
-│   ├── llm/
-│   │   ├── gemini.py                          # Async Gemini REST client (function calling + embeddings)
-│   │   ├── ollama.py                          # Zero-API-key local Ollama client (chat + embeddings)
-│   │   ├── prompts.py                         # System prompts (Multilingual Zaffran & Clay + Clinic)
-│   │   └── tools_schema.py                    # JSON schemas for all LLM-callable tools
-│   ├── rag/
-│   │   └── retriever.py                       # Loads .md/.txt/.pdf, caches embeddings, TF-IDF fallback
-│   ├── voice/
-│   │   ├── audio.py                           # Pure-Python G.711 mu-law <-> PCM16 codec & RMS VAD
-│   │   ├── stt.py                             # Deepgram Nova-2 OR free local faster-whisper
-│   │   ├── tts.py                             # Cartesia / ElevenLabs OR free edge-tts neural voices
-│   │   └── media_stream.py                    # /twilio/stream WebSocket with instant barge-in (`clear`)
-│   ├── tools/
-│   │   └── client.py                          # Async MCP JSON-RPC client calling backend POST /mcp
-│   ├── observability/
-│   │   └── tracker.py                         # Tracks P95 latency, tokens, TTS chars & cost per call
-│   ├── knowledge_base/                        # Approved RAG documents (auto-indexed on startup)
-│   │   ├── restaurant_kb.md                   # Zaffran & Clay menu (₹), Jain/Halal tags, dining zones
-│   │   ├── faqs.md                            # Jain, Halal, gluten-free & valet parking FAQs
-│   │   ├── hours_and_locations.md             # 14 Pali Hill Rd, Bandra West, Mumbai + IST hours
-│   │   └── policies.md                        # Dress code, cancellation & Maharaja Alcove policies
-│   └── tests/                                 # 34 automated agent, guardrail, RAG & telephony tests
-│
-├── restaurant-frontend/                       # STANDALONE GUEST WEBSITE (Port 3001 · React + Tailwind)
-│   ├── .env.example                           # VITE_BACKEND_URL & VITE_AGENT_URL
-│   ├── package.json & vite.config.js          # Vite + React + Tailwind v4 on port 3001
-│   ├── Dockerfile                             # Nginx production container
-│   └── src/
-│       ├── App.jsx & AuthContext.jsx          # Router & Guest JWT/Bearer session context
-│       ├── lib/api.js                         # REST helper & /ws/public-call URL builder
-│       ├── components/
-│       │   ├── layout/Navbar.jsx              # Glassmorphic top bar for Landing & Login
-│       │   ├── layout/GuestLayout.jsx         # Editorial portal header & navigation tabs
-│       │   └── concierge/
-│       │       ├── BreathingOrb.jsx           # Web Audio API reactive mic orb + barge-in trigger
-│       │       ├── FloorPlan.jsx              # 4-zone live PostgreSQL floor plan (M1-M2, C1-C2, S1, A1)
-│       │       ├── ReservationPass.jsx        # Apple Wallet-style pass + one-click .ics calendar export
-│       │       ├── CategoryChips.jsx          # Menu category filter pills
-│       │       └── ResortInfoCard.jsx         # Menu dish & policy cards
-│       └── pages/
-│           ├── LandingPage.jsx                # Looping video hero, Zaffran AI headline & marquee
-│           ├── LoginPage.jsx                  # Guest Sign In, Sign Up & 1-Click Demo Login
-│           ├── GuestHome.jsx                  # Greeting, upcoming table, dynamic offer & menu guide
-│           ├── VoiceConciergePage.jsx         # Split-view Concierge Desk (EN/HI/MR + Floor Plan + Menu)
-│           ├── GuestRequests.jsx              # Live confirmed reservations + special dining requests
-│           └── GuestProfilePage.jsx           # Profile, editable dietary preferences & password modal
-│
-├── frontend/                                  # ADMIN DASHBOARD (Port 3000 · React + Vite)
-│   ├── .env.example                           # VITE_BACKEND_URL & VITE_AGENT_URL
-│   ├── Dockerfile                             # Nginx production container
-│   └── src/
-│       ├── App.jsx & api.js                   # Admin navigation + 401 Admin Sign In modal
-│       └── pages/
-│           ├── Dashboard.jsx                  # Live KPIs vs targets (completion %, P95, cost/call)
-│           ├── Calls.jsx                      # Full call logs, redacted transcripts & tool traces
-│           ├── Appointments.jsx               # View, book & cancel appointments
-│           ├── KnowledgeBase.jsx              # Drag-and-drop .md/.txt/.pdf RAG uploader & live tester
-│           ├── AssistantConfig.jsx            # Edit persona, voice, custom HTTP tools & webhooks
-│           ├── VoiceConsole.jsx               # Developer voice test console + fault injection
-│           └── Settings.jsx                   # Phone number, transfer number, greeting & handoffs
-│
-└── docs/                                      # Documentation (README, architecture, project-plan, procedures, deployment)
-```
-
----
-
-## 4. End-to-End Voice Booking Flow (Step by Step)
+Here is exactly what happens when a guest taps the orb and says: *"Book Table M2 for 4 guests tomorrow at 8 PM."*
 
 ```mermaid
 sequenceDiagram
-    participant G as Guest (Browser :3001)
-    participant A as AI Agent (:8002)
-    participant L as Gemini / Ollama
-    participant M as Express MCP (:8000)
-    participant D as PostgreSQL (Neon)
+  participant G as Guest Browser
+  participant AI as AI Voice Brain (FastAPI)
+  participant KB as RAG Knowledge Base
+  participant BE as Backend MCP Server
+  participant DB as PostgreSQL (Neon)
 
-    G->>A: Speaks in EN/HI/MR: "Book Table M2 for 4 tomorrow at 8 PM"
-    A->>L: System prompt + conversation + tool schemas
-    L-->>A: Tool call: check_table_availability(party_size=4, time="...+05:30", zone="main_hall")
-    A->>M: POST /mcp (restaurant_check_availability)
-    M->>D: Check capacity >= 4 & no 90-min overlap
-    D-->>M: Table M2 available
-    M-->>A: { available: true, tables: [M2] }
-    A->>L: Tool result
-    L-->>A: "Table M2 in the Main Dining Hall is open for 4 at 8 PM. Shall I reserve it?"
-    A-->>G: Streams reply -> Browser speaks + Floor Plan highlights M2
-
-    G->>A: "Yes, please book it"
-    A->>L: Caller confirmed
-    L-->>A: Tool call: create_table_booking(table_id, name, phone, party_size=4, time)
-    A->>M: POST /mcp (restaurant_create_booking)
-    M->>D: BEGIN -> SELECT FOR UPDATE -> INSERT -> COMMIT (TBL-12)
-    D-->>M: Confirmed TBL-12
-    M-->>A: { status: "confirmed", booking_id: "TBL-12" }
-    A->>A: Reply Guard verifies TBL-12 came from backend
-    A-->>G: "Namaste! Your table M2 is confirmed. Code TBL-12." -> Shows Digital Pass (.ics)
+  G->>G: Browser mic captures speech (SpeechRecognition)
+  G->>AI: Sends text over WebSocket (/ws/public-call)
+  AI->>KB: Checks semantic cache & RAG docs if menu/FAQ asked
+  AI->>BE: Calls MCP tool: restaurant_check_availability
+  BE->>DB: Checks holidays + 120-min turnover window (90m dining + 30m cleaning)
+  DB-->>BE: Returns Table M2 is available
+  BE-->>AI: Tool result: available = true
+  AI->>AI: Calls generate_booking_qr immediately (no waiting for "yes")
+  AI-->>G: Sends reply text + QR Pass payload over WebSocket
+  G->>AI: Requests natural voice audio (POST /api/tts/speak)
+  AI-->>G: Streams Microsoft Neural MP3 (en-IN / hi-IN / mr-IN)
+  G->>G: Plays audio & shows QR code on screen
 ```
+
+### Key Voice Features Explained Simply
+- **Natural Indian Voices (`ai-agent/routes/tts.py`)**: Uses free Microsoft Neural TTS (`edge-tts`) with `en-IN-NeerjaNeural` (Indian English), `hi-IN-SwaraNeural` (Hindi), and `mr-IN-AarohiNeural` (Marathi). If `edge-tts` is unreachable, the browser automatically falls back to built-in `speechSynthesis`.
+- **Instant Barge-In**: If the guest interrupts while the AI is talking, the browser immediately pauses the audio, cancels speech, and sends a `barge_in` signal so the AI stops and listens.
+- **Hands-Free Mode & 1-Minute Auto-Hangup**: After the AI finishes speaking, the mic turns back on automatically. If the guest stays silent for **60 seconds** (while the AI isn't thinking or speaking), the call automatically disconnects cleanly.
+- **3-Minute Chat Memory**: Active messages, QR passes, and confirmed passes are saved in `sessionStorage` for 3 minutes. If the guest switches to the Reservations tab to check their ID and comes back, the chat is still there and the AI does **not** greet them again.
+- **No Mic Conflict**: The animated `BreathingOrb` uses pure CSS (never `getUserMedia`) so it never fights with Chrome's `SpeechRecognition` over microphone access.
 
 ---
 
-## 5. Key Safety & Engineering Guarantees
+## 3. Core Business Workflows
 
-| Guarantee | How It Is Enforced in Code |
+### A. Table Booking, Turnover Buffer & 6-Digit Entry ID
+1. **Holiday Check**: Before checking tables, the backend looks up `restaurant_holidays`. If the restaurant is marked closed on that date (e.g., *Diwali* or *Private Event*), booking is blocked immediately.
+2. **Cinema-Style 120-Minute Turnover**: Every reservation gets **90 minutes** for dining plus a mandatory **30-minute cleaning buffer** (`120 minutes` total). No two bookings on the same table can overlap that 2-hour window.
+3. **QR Confirmation**: As soon as a table is open, the AI shows a QR code on screen (with an offline-safe inline SVG fallback if the external QR image fails) and tells the guest their booking will be confirmed once scanned.
+4. **Zero Double-Booking (`FOR UPDATE`)**: When the guest says *"Scanned"* (or clicks the button), the backend opens a PostgreSQL transaction, locks the table row with `SELECT ... FOR UPDATE`, re-checks conflicts, inserts the booking, and returns a unique **6-digit Entry ID** (e.g., `#482910`).
+5. **Door Check-In**: At the restaurant entrance, the host enters `#482910` in **Admin → Reservations & Check-In** to verify the guest and mark them checked in.
+
+### B. Cancellation (15% Fee) & Automatic Waitlist Alert
+1. A guest can cancel using **either** their Booking ID (`TBL-5`) **or** their **6-digit Entry ID** (`797938`).
+2. The AI always discloses the **15% cancellation fee** first and waits for an explicit *"Yes"* before calling `cancel_table_booking`.
+3. Once cancelled in PostgreSQL, the backend automatically looks up the oldest `waiting` guest in `restaurant_waitlist` whose party size and zone fit the freed table, changes their status to **`notified`**, and sends them an SMS alert.
+
+### C. Grounded RAG Knowledge Base (Zero Hallucinations)
+- Menu items, ₹ prices, Jain/Halal/Gluten-Free options, spice levels, hours, and policies live as `.md`, `.txt`, or `.pdf` files in `ai-agent/knowledge_base/`.
+- Staff can upload new files or **view and edit** existing `.md`/`.txt` files directly inside **Admin → Menu & Knowledge**.
+- Saving a file immediately re-indexes the chunks and bumps the `SemanticPromptCache` version so the AI uses the updated facts on the very next question.
+- If a question has no match in the Knowledge Base, the AI refuses to guess.
+
+### D. Self-Improving Voice Agent Loop (Human-Approved)
+- In **Admin → Self-Improvement**, staff can click **Analyze Failed/Escalated Calls**.
+- `ai-agent/improvement_loop.py` reads failed/escalated call logs from the backend, groups recurring gaps, and creates a **draft** Knowledge Base fix.
+- Nothing is ever silently pushed to production — an operator must review and click **Approve** to publish it to RAG, and can click **Rollback** at any time to undo it.
+
+---
+
+## 4. Twilio Integration (Real Phone Calls + SMS)
+
+The platform supports **both** real phone calls and SMS messages through Twilio (and works cleanly without Twilio keys during local development):
+
+- **Inbound Phone Calls (`ai-agent/telephony.py` + `ai-agent/voice/media_stream.py`)**:
+  - Twilio sends incoming calls to `POST /twilio/voice`, which replies with TwiML connecting the call to `WSS /ws/twilio-stream`.
+  - Inbound 8kHz μ-law phone audio is transcribed by **`faster-whisper`** (STT), processed by the exact same AI orchestrator and MCP tools, and spoken back using **`edge-tts`**.
+  - Supports warm transfer to a human phone number or creates a callback handoff ticket if transfer fails.
+- **SMS Notifications (`backend/src/services/sms.service.js`)**:
+  - Sends booking confirmations (with 6-digit Entry ID), automatic waitlist alerts, and OTP verification codes.
+  - SMS delivery runs **after** the database transaction commits and is **non-blocking** — if Twilio rejects an unverified Trial number or credentials are omitted, the booking still succeeds cleanly.
+
+---
+
+## 5. Folder-by-Folder Map (Where Every File Lives)
+
+### `backend/src/` (Node.js + Express + PostgreSQL)
+| Folder / File | What It Does |
 | :--- | :--- |
-| **Zero False Confirmations** | `llm_orchestrator.py` (`_guard`) scans every LLM reply before speaking. If it mentions a booking ID (`TBL-X` / `BK-XXXX`) or claims a booking/cancellation that no backend tool confirmed, the reply is **blocked and regenerated**. |
-| **Zero Hallucinated Prices** | Any `₹` or `$` amount in the AI's reply must match a price returned by `search_knowledge_base` in the current session, or the Reply Guard blocks it. |
-| **Zero Double-Bookings** | `backend/src/services/index.js` uses PostgreSQL `SELECT ... FOR UPDATE` row locks, a 90-minute overlap query, and a database-level unique index (`uniq_table_time_active`). |
-| **Instant Barge-In** | On the browser, tapping the Breathing Orb or speaking cancels `speechSynthesis` and sends `barge_in`. On phone calls (`media_stream.py`), RMS VAD cancels in-flight TTS and sends Twilio's `clear` event. |
-| **Independent Hosting** | Every folder (`backend/`, `ai-agent/`, `frontend/`, `restaurant-frontend/`) has its own `.env.example`, `Dockerfile`, and `CORS_ORIGIN` / API-key boundaries. |
+| `app.js`, `server.js` | Starts Express, configures CORS, runs database migrations on boot. |
+| `db/index.js` | Connects to Neon PostgreSQL (`DATABASE_URL`, normalizing `sslmode=verify-full`) or local embedded PGlite. |
+| `db/ddl.js`, `db/seed.js`, `db/schema.js` | SQL table definitions (`ddl.js`), default tables & slots (`seed.js`), and `migrate()` (`schema.js`). |
+| `utils/helpers.js` | Shared helpers: phone cleanup, date formatting, audit logging, fault injection, DB error mapping, SMS wrapper. |
+| `middleware/` | Admin API key & Guest token auth (`auth.js`), async error wrapper (`asyncHandler.js`), unified error handler. |
+| `routes/` | Small Express routers: `admin`, `guest`, `mcp`, `calls`, `handoffs`, `audit`, `stats`, `settings`, `health`. |
+| `services/index.js` | Barrel file re-exporting all services so imports stay short and stable. |
+| `services/restaurant/` | `booking.service.js` (availability, book, cancel, check-in), `waitlist.service.js` (join & auto-notify), `admin.service.js` (manage bookings, tables, holidays). |
+| `services/guest/` | `auth.service.js` (signup/login/sessions), `portal.service.js` (profile, bookings, preferences, requests), `catalog.data.js` (Mumbai menu data). |
+| `services/mcp.service.js` | JSON-RPC 2.0 MCP server (`POST /mcp`) exposing backend tools cleanly to the AI agent. |
+| `services/ops.service.js` | Human handoff tickets, call logs, dashboard KPIs, and audit log queries. |
+| `services/identity.service.js`, `booking.service.js`, `settings.service.js`, `sms.service.js` | OTP identity verification, clinic slot bookings, settings, and Twilio SMS sender. |
+
+### `ai-agent/` (Python + FastAPI)
+| Folder / File | What It Does |
+| :--- | :--- |
+| `server.py` | FastAPI app setup, CORS, `/`, `/health`, and shared `_run_ws_loop` for `/ws/call` and `/ws/public-call`. |
+| `routes/` | `rag.py` (KB upload/view/edit/delete/query), `tts.py` (Neural TTS), `improvement.py` (self-improve), `assistant.py` (config/tools/webhooks), `deps.py` (admin auth). |
+| `llm_orchestrator.py` | Core brain: runs multi-turn Gemini/Ollama calls, confirmation gates, truthfulness checks, and parallel MCP tool calls. |
+| `llm/` | `gemini.py` (Gemini 2.5 Flash client), `ollama.py` (local free LLM client), `prompts.py` (system instructions & workflows), `tools_schema.py` (tool definitions). |
+| `rag/retriever.py`, `semantic_cache.py` | Loads `.md`/`.txt`/`.pdf` knowledge base files, performs semantic search, and caches repeated FAQ answers. |
+| `telephony.py`, `voice/media_stream.py` | Twilio Voice webhook and real-time audio streaming pipeline. |
+| `improvement_loop.py` | Generates draft KB fixes from failed calls with operator approval & rollback. |
+
+### `restaurant-frontend/src/` (Guest Website · React + Vite)
+| Folder / File | What It Does |
+| :--- | :--- |
+| `hooks/useVoiceConcierge.js` | Manages the entire voice call state: WebSocket, mic listening, barge-in, 60s auto-hangup, and 3-min chat storage. |
+| `utils/conciergeAudio.js` | Neural TTS playback with browser fallback, dial tone, timer formatter, and dietary intent detection. |
+| `components/concierge/` | `BreathingOrb.jsx`, `LiveCaptions.jsx`, `QrPassCard.jsx`, `ReservationPass.jsx`, `FloorPlan.jsx`, `DietaryMenuPanel.jsx`, `McpInspector.jsx`, `ResortInfoCard.jsx`. |
+| `pages/` | `LandingPage.jsx`, `LoginPage.jsx`, `GuestHome.jsx`, `VoiceConciergePage.jsx`, `GuestRequests.jsx`, `GuestProfilePage.jsx`. |
+
+### `frontend/src/` (Admin Host Ledger · React + Vite)
+| Folder / File | What It Does |
+| :--- | :--- |
+| `App.jsx` | Streamlined 6-tab operator sidebar (`Overview`, `Reservations & Check-In`, `Waitlist & Audit`, `Call History`, `Menu & Knowledge`, `Self-Improvement`). |
+| `pages/Appointments.jsx` + `components/appointments/` | Reservations table + modular `HostCheckInCard.jsx`, `FloorTablesCard.jsx`, and `HolidaysCard.jsx`. |
+| `pages/` | `Dashboard.jsx` (KPIs & cost in ₹), `AuditAndWaitlist.jsx`, `Calls.jsx`, `KnowledgeBase.jsx`, `SelfImprove.jsx`. |
+
+---
+
+## 6. Security, Reliability & Cloud Hosting Summary
+
+- **Zero False Confirmations**: The AI is blocked by prompt + orchestrator guardrails from claiming a booking or cancellation succeeded unless the backend tool returned confirmed status.
+- **Strict CORS**: Both `backend` and `ai-agent` allow only trusted Vercel / localhost origins and reject untrusted origins (`400 Disallowed CORS origin`).
+- **Mobile-First UI**: Zero horizontal scrolling at 360px/390px (`overflow-x: clip`, CSS-class responsive grids, wrapping badges, 16px mobile inputs).
+- **Cloud Hosting**:
+  - **Neon**: Managed PostgreSQL database.
+  - **Render**: Hosts `backend` (Node `npm start`) and `ai-agent` (Python `uvicorn`, US region so Gemini API is never geo-blocked; exposes `GET /`, `HEAD /`, and `/health` returning `200 OK`).
+  - **Vercel**: Hosts `restaurant-frontend` and `frontend` with `vercel.json` SPA rewrites so refreshing any route never 404s.
