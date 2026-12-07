@@ -1,14 +1,17 @@
+// React hook managing the Voice Concierge WebSocket call, audio playback,
+// mic capture, barge-in, 60-second idle hangup, and 3-minute chat memory.
+
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { apiRequest, publicVoiceWsUrl } from "../lib/api";
 import { useAuth } from "../AuthContext";
 import { detectDietaryIntent, playDialTone, speakNeuralOrBrowser } from "../utils/conciergeAudio";
+import { clearChatState, loadSavedChat, saveChatState } from "../utils/conciergeStorage";
+import { startBrowserSpeechRecognition } from "../utils/speechCapture";
 
-const CHAT_STORAGE_KEY = "zc_concierge_chat_v1";
-const CHAT_TTL_MS = 3 * 60 * 1000;
 const IDLE_HANGUP_MS = 60 * 1000;
 
-const TOOL_LABELS = {
+const TOOL_STATUS_LABELS = {
   search_knowledge_base: "Consulting seasonal menu & policies...",
   restaurant_check_availability: "Checking evening floor plan...",
   restaurant_create_booking: "Confirming table with host desk...",
@@ -16,15 +19,12 @@ const TOOL_LABELS = {
   support_create_handoff_ticket: "Alerting host stand...",
 };
 
-function loadSavedChat() {
-  try {
-    const raw = sessionStorage.getItem(CHAT_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (parsed?.savedAt && Date.now() - parsed.savedAt < CHAT_TTL_MS) return parsed;
-    sessionStorage.removeItem(CHAT_STORAGE_KEY);
-  } catch { /* ignore */ }
-  return null;
+function getOrbState({ connected, listening, thinking, speaking }) {
+  if (!connected) return "idle";
+  if (listening) return "listening";
+  if (thinking) return "thinking";
+  if (speaking) return "speaking";
+  return "ready";
 }
 
 export function useVoiceConcierge() {
@@ -32,10 +32,10 @@ export function useVoiceConcierge() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [savedChat] = useState(loadSavedChat);
 
-  const wsRef = useRef(null);
-  const recRef = useRef(null);
+  const socketRef = useRef(null);
+  const recognitionRef = useRef(null);
   const audioRef = useRef(null);
-  const endRef = useRef(null);
+  const captionsEndRef = useRef(null);
   const pendingQueryRef = useRef(searchParams.get("q") || "");
 
   const [connected, setConnected] = useState(false);
@@ -46,6 +46,8 @@ export function useVoiceConcierge() {
   const [listening, setListening] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [statusPill, setStatusPill] = useState("");
+
   const [messages, setMessages] = useState(() => savedChat?.messages || []);
   const [drawerTab, setDrawerTab] = useState("floorplan");
   const [tables, setTables] = useState([]);
@@ -54,9 +56,9 @@ export function useVoiceConcierge() {
   const [dietFilter, setDietFilter] = useState(null);
   const [qrPass, setQrPass] = useState(() => savedChat?.qrPass || null);
   const [confirmedPass, setConfirmedPass] = useState(() => savedChat?.confirmedPass || null);
-  const [statusPill, setStatusPill] = useState("");
   const [toolTrace, setToolTrace] = useState(() => savedChat?.toolTrace || []);
 
+  // Refs mirror latest flags for WebSocket & timer callbacks
   const handsFreeRef = useRef(true);
   const mutedRef = useRef(false);
   const speakingRef = useRef(false);
@@ -70,106 +72,102 @@ export function useVoiceConcierge() {
   useEffect(() => { thinkingRef.current = thinking; }, [thinking]);
   useEffect(() => { messagesRef.current = messages; }, [messages]);
 
-  const addMessage = (role, text) =>
+  function addMessage(role, text) {
     setMessages((prev) => [...prev, { id: `${Date.now()}-${Math.random()}`, role, text }]);
+  }
 
-  const loadContext = async () => {
+  async function loadRestaurantContext() {
     try {
-      const [fp, cat] = await Promise.all([apiRequest("/guest/floor-plan"), apiRequest("/guest/resort-info")]);
-      setTables(fp.data?.tables || []);
-      setMenuItems((cat.data?.items || []).filter((i) => i.price?.startsWith("₹") || i.price?.startsWith("$")));
-    } catch { /* ignore if backend offline */ }
-  };
+      const [floorPlanRes, catalogRes] = await Promise.all([
+        apiRequest("/guest/floor-plan"),
+        apiRequest("/guest/resort-info"),
+      ]);
+      setTables(floorPlanRes.data?.tables || []);
+      const dishes = (catalogRes.data?.items || []).filter(
+        (item) => item.price?.startsWith("₹") || item.price?.startsWith("$")
+      );
+      setMenuItems(dishes);
+    } catch {
+      // Ignore if backend is offline
+    }
+  }
 
   useEffect(() => {
-    try {
-      if (messages.length || qrPass || confirmedPass || toolTrace.length) {
-        sessionStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify({
-          savedAt: Date.now(), messages, highlightedTable, qrPass, confirmedPass, toolTrace,
-        }));
-      }
-    } catch { /* ignore */ }
+    if (messages.length || qrPass || confirmedPass || toolTrace.length) {
+      saveChatState({ messages, highlightedTable, qrPass, confirmedPass, toolTrace });
+    }
   }, [messages, highlightedTable, qrPass, confirmedPass, toolTrace]);
 
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
+  useEffect(() => {
+    captionsEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
 
-  const stopAudio = () => {
-    if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
+  function stopAudio() {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     setSpeaking(false);
-  };
+  }
 
-  const bargeIn = () => {
+  function bargeIn() {
     stopAudio();
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: "barge_in" }));
+    if (socketRef.current?.readyState === WebSocket.OPEN) {
+      socketRef.current.send(JSON.stringify({ type: "barge_in" }));
     }
-  };
+  }
 
-  const endCall = (idle = false) => {
-    try { recRef.current?.abort(); } catch { /* ignore */ }
+  function endCall(endedByInactivity = false) {
+    try { recognitionRef.current?.abort(); } catch { /* ignore */ }
     stopAudio();
-    wsRef.current?.close();
+    socketRef.current?.close();
     setConnected(false);
     setListening(false);
     setThinking(false);
-    if (idle) {
+
+    if (endedByInactivity) {
       setStatusPill("Call ended after 1 minute of inactivity.");
       addMessage("agent", "It seems quiet on the line — I've ended the call due to 1 minute of inactivity. Tap the orb anytime to reconnect.");
     }
-  };
+  }
 
+  // Call timer + 60-second inactivity auto-hangup
   useEffect(() => {
     if (!connected) { setCallSeconds(0); return; }
     lastActivityRef.current = Date.now();
-    const id = setInterval(() => {
-      setCallSeconds((s) => s + 1);
-      if (!speakingRef.current && !thinkingRef.current && Date.now() - lastActivityRef.current >= IDLE_HANGUP_MS) {
+    const timerId = setInterval(() => {
+      setCallSeconds((prev) => prev + 1);
+      const isIdle = !speakingRef.current && !thinkingRef.current;
+      if (isIdle && Date.now() - lastActivityRef.current >= IDLE_HANGUP_MS) {
         endCall(true);
       }
     }, 1000);
-    return () => clearInterval(id);
+    return () => clearInterval(timerId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
 
-  const startListeningOnce = () => {
+  function startListeningOnce() {
     if (mutedRef.current) return;
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { setStatusPill("Use Chrome or Edge for live microphone input."); return; }
-    try { recRef.current?.abort(); } catch { /* ignore */ }
-    const rec = new SR();
-    recRef.current = rec;
-    rec.lang = lang === "auto" ? "en-IN" : lang;
-    rec.interimResults = true;
-    rec.continuous = false;
-    setListening(true);
-    setStatusPill("Listening... speak now");
+    startBrowserSpeechRecognition({
+      lang,
+      recognitionRef,
+      onStart: () => setListening(true),
+      onInterim: (text) => {
+        lastActivityRef.current = Date.now();
+        setStatusPill(`Hearing: "${text}"`);
+      },
+      onFinal: (text) => sendUtterance(text),
+      onEnd: () => setListening(false),
+      onStatus: setStatusPill,
+    });
+  }
 
-    rec.onresult = (e) => {
-      let interim = "";
-      let finalText = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const t = e.results[i][0].transcript;
-        if (e.results[i].isFinal) finalText += t;
-        else interim += t;
-      }
-      if (interim) { lastActivityRef.current = Date.now(); setStatusPill(`Hearing: "${interim}"`); }
-      if (finalText.trim()) { setListening(false); sendUtterance(finalText.trim()); }
-    };
-    rec.onend = () => setListening(false);
-    rec.onerror = (e) => {
-      setListening(false);
-      if (e.error === "not-allowed") setStatusPill("Microphone permission denied — allow mic in browser address bar.");
-      else if (e.error === "no-speech") setStatusPill("No speech detected — tap the orb and speak clearly.");
-      else if (e.error !== "aborted") setStatusPill(`Mic error: ${e.error}`);
-    };
-    try { rec.start(); } catch { setListening(false); }
-  };
-
-  const speakText = (text) => {
+  function speakText(text) {
     if (!text?.trim()) return;
     bargeIn();
     setSpeaking(true);
+
     speakNeuralOrBrowser({
       text,
       lang,
@@ -177,114 +175,138 @@ export function useVoiceConcierge() {
       onFinished: () => {
         setSpeaking(false);
         lastActivityRef.current = Date.now();
-        if (handsFreeRef.current && !mutedRef.current && wsRef.current?.readyState === WebSocket.OPEN) {
-          setTimeout(() => startListeningOnce(), 250);
-        }
+        const canResumeMic = handsFreeRef.current && !mutedRef.current && socketRef.current?.readyState === WebSocket.OPEN;
+        if (canResumeMic) setTimeout(() => startListeningOnce(), 250);
       },
       onError: () => setSpeaking(false),
     });
-  };
+  }
 
-  const sendUtterance = (text) => {
+  function sendUtterance(text) {
     const trimmed = text.trim();
-    if (!trimmed || wsRef.current?.readyState !== WebSocket.OPEN) return;
+    if (!trimmed || socketRef.current?.readyState !== WebSocket.OPEN) return;
+
     lastActivityRef.current = Date.now();
     bargeIn();
     addMessage("caller", trimmed);
     setThinking(true);
     setStatusPill("Listening & consulting concierge...");
-    const diet = detectDietaryIntent(trimmed);
-    if (diet) { setDietFilter(diet === "ALL" ? null : diet); setDrawerTab("menu"); }
-    else if (/table|patio|indoor|book|reserv/i.test(trimmed)) setDrawerTab("floorplan");
-    wsRef.current.send(JSON.stringify({ type: "user_turn", text: trimmed }));
-  };
 
-  const connectCall = () => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) return;
-    const ws = new WebSocket(publicVoiceWsUrl(user));
-    wsRef.current = ws;
-    ws.onopen = () => {
+    const detectedDiet = detectDietaryIntent(trimmed);
+    if (detectedDiet) {
+      setDietFilter(detectedDiet === "ALL" ? null : detectedDiet);
+      setDrawerTab("menu");
+    } else if (/table|patio|indoor|book|reserv/i.test(trimmed)) {
+      setDrawerTab("floorplan");
+    }
+
+    socketRef.current.send(JSON.stringify({ type: "user_turn", text: trimmed }));
+  }
+
+  function handleTurnComplete(data) {
+    setThinking(false);
+    addMessage("agent", data.reply);
+    speakText(data.reply);
+
+    const toolEvents = data.tool_events || [];
+    if (toolEvents.length > 0) {
+      setToolTrace((prev) => [...[...toolEvents].reverse(), ...prev].slice(0, 15));
+      setStatusPill(TOOL_STATUS_LABELS[toolEvents[toolEvents.length - 1]?.tool] || "");
+      setTimeout(() => setStatusPill(""), 2400);
+    } else {
+      setStatusPill("");
+    }
+
+    const tableMatch = data.reply.match(/\b([MCSA][1-4])\b/i);
+    if (tableMatch) {
+      setHighlightedTable(tableMatch[1].toUpperCase());
+      setDrawerTab("floorplan");
+    }
+
+    if (data.qr_pass && !data.qr_pass.verified) setQrPass(data.qr_pass);
+    else if (data.qr_pass?.verified) setQrPass(null);
+
+    const bookingIdMatch = data.reply.match(/\bTBL-\d+\b/i);
+    const entryIdMatch = data.entry_id || (data.reply.match(/#\d{6}\b/) || [])[0];
+    if (bookingIdMatch || entryIdMatch) {
+      setConfirmedPass({
+        id: bookingIdMatch ? bookingIdMatch[0].toUpperCase() : "CONFIRMED",
+        entryId: entryIdMatch || null,
+        tableNumber: tableMatch ? tableMatch[1].toUpperCase() : highlightedTable,
+        zone: "Zaffran & Clay, Bandra West",
+      });
+      setQrPass(null);
+      loadRestaurantContext();
+      if (user) refreshUser();
+    }
+  }
+
+  function connectCall() {
+    if (socketRef.current?.readyState === WebSocket.OPEN) return;
+
+    const socket = new WebSocket(publicVoiceWsUrl(user));
+    socketRef.current = socket;
+
+    socket.onopen = () => {
       playDialTone();
       setConnected(true);
       if (pendingQueryRef.current) {
-        const q = pendingQueryRef.current;
+        const queuedPrompt = pendingQueryRef.current;
         pendingQueryRef.current = "";
         setSearchParams({});
-        setTimeout(() => sendUtterance(q), 250);
+        setTimeout(() => sendUtterance(queuedPrompt), 250);
       }
     };
-    ws.onclose = () => { setConnected(false); setThinking(false); setSpeaking(false); };
-    ws.onmessage = (event) => {
-      const d = JSON.parse(event.data);
-      if (d.type === "session_started") {
+
+    socket.onclose = () => { setConnected(false); setThinking(false); setSpeaking(false); };
+
+    socket.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      if (data.type === "session_started") {
         if (messagesRef.current.length === 0) {
-          addMessage("agent", d.greeting);
-          if (!pendingQueryRef.current) speakText(d.greeting);
+          addMessage("agent", data.greeting);
+          if (!pendingQueryRef.current) speakText(data.greeting);
         }
-      } else if (d.type === "agent_chunk") {
+      } else if (data.type === "agent_chunk") {
         setThinking(false);
-      } else if (d.type === "turn_complete") {
-        setThinking(false);
-        addMessage("agent", d.reply);
-        speakText(d.reply);
-        const events = d.tool_events || [];
-        if (events.length) {
-          setToolTrace((prev) => [...[...events].reverse(), ...prev].slice(0, 15));
-          setStatusPill(TOOL_LABELS[events[events.length - 1]?.tool] || "");
-          setTimeout(() => setStatusPill(""), 2400);
-        } else setStatusPill("");
-
-        const tblMatch = d.reply.match(/\b([MCSA][1-4])\b/i);
-        if (tblMatch) { setHighlightedTable(tblMatch[1].toUpperCase()); setDrawerTab("floorplan"); }
-        if (d.qr_pass && !d.qr_pass.verified) setQrPass(d.qr_pass);
-        else if (d.qr_pass?.verified) setQrPass(null);
-
-        const passMatch = d.reply.match(/\bTBL-\d+\b/i);
-        const entryMatch = d.entry_id || (d.reply.match(/#\d{6}\b/) || [])[0];
-        if (passMatch || entryMatch) {
-          setConfirmedPass({
-            id: passMatch ? passMatch[0].toUpperCase() : "CONFIRMED",
-            entryId: entryMatch || null,
-            tableNumber: tblMatch ? tblMatch[1].toUpperCase() : highlightedTable,
-            zone: "Zaffran & Clay, Bandra West",
-          });
-          setQrPass(null);
-          loadContext();
-          if (user) refreshUser();
-        }
+      } else if (data.type === "turn_complete") {
+        handleTurnComplete(data);
       }
     };
-  };
+  }
 
   useEffect(() => {
-    loadContext();
+    loadRestaurantContext();
     if (searchParams.get("q") || searchParams.get("autostart")) connectCall();
-    return () => { wsRef.current?.close(); stopAudio(); };
+    return () => { socketRef.current?.close(); stopAudio(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleOrbClick = () => {
+  function handleOrbClick() {
     if (!connected) { connectCall(); return; }
     if (speaking) bargeIn();
-    if (listening) { try { recRef.current?.stop(); } catch { /* ignore */ } setListening(false); return; }
+    if (listening) {
+      try { recognitionRef.current?.stop(); } catch { /* ignore */ }
+      setListening(false);
+      return;
+    }
     startListeningOnce();
-  };
+  }
 
-  const clearChat = () => {
+  function clearChat() {
     setMessages([]); setQrPass(null); setConfirmedPass(null); setToolTrace([]); setStatusPill("");
-    try { sessionStorage.removeItem(CHAT_STORAGE_KEY); } catch { /* ignore */ }
-  };
+    clearChatState();
+  }
 
-  const queueOrSend = (prompt) => {
+  function queueOrSend(prompt) {
     if (connected) sendUtterance(prompt);
     else { pendingQueryRef.current = prompt; connectCall(); }
-  };
-
-  const orbState = !connected ? "idle" : listening ? "listening" : thinking ? "thinking" : speaking ? "speaking" : "ready";
+  }
 
   return {
     connected, lang, setLang, handsFree, setHandsFree, muted, setMuted, callSeconds,
-    orbState, messages, endRef, drawerTab, setDrawerTab, tables, menuItems,
+    orbState: getOrbState({ connected, listening, thinking, speaking }),
+    messages, endRef: captionsEndRef, drawerTab, setDrawerTab, tables, menuItems,
     highlightedTable, setHighlightedTable, dietFilter, setDietFilter, qrPass,
     confirmedPass, statusPill, toolTrace, handleOrbClick, endCall, clearChat,
     sendUtterance, queueOrSend,
