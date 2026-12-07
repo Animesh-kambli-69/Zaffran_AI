@@ -30,42 +30,19 @@ from security import detect_prompt_injection, sanitize_user_input, wrap_untruste
 from session import SessionState
 from tools.client import ToolClient
 
+from reply_guard import (
+    AMOUNT_PATTERN as AMOUNT,
+    LLM_DOWN_REPLY,
+    SAFE_REPLY,
+    check_reply_truthfulness,
+    is_affirmative,
+    redact,
+    sanitize_for_speech,
+)
+
 MAX_TOOL_ROUNDS = 6
 KEEP_USER_TURNS = 14
 NOTICE = "[SYSTEM NOTICE]"
-SAFE_REPLY = "I want to be sure I give you accurate information, so let me connect you with a team member who can confirm that."
-LLM_DOWN_REPLY = "I'm having a technical problem right now. I can connect you with a team member. Would you like that?"
-
-NEGATIVE = re.compile(r"\b(no|nope|nah|don'?t|do not|stop|wait|hold on|never ?mind|not)\b", re.I)
-AFFIRMATIVE = re.compile(
-    r"\b(yes|yeah|yep|yup|sure|correct|confirm|confirmed|go ahead|please do|do it|okay|ok|absolutely|that'?s right|sounds good|proceed)\b",
-    re.I,
-)
-BK_ID = re.compile(r"\b(?:BK|TBL)-\d+\b", re.I)
-AMOUNT = re.compile(r"(?:₹|\$)\s?\d[\d,]*(?:\.\d+)?")
-CLAIMS = {
-    "booked": re.compile(r"\b(?:has been|have been|is now|is|are|was|i'?ve|i have)\s+(?:just\s+|successfully\s+)*booked\b|\bi(?:'ve| have)\s+booked\b", re.I),
-    "rescheduled": re.compile(r"\b(?:has been|have been|is now|was|i'?ve|i have)\s+(?:just\s+|successfully\s+)*rescheduled\b|\bi(?:'ve| have)\s+rescheduled\b", re.I),
-    "cancelled": re.compile(r"\b(?:has been|have been|is now|was|i'?ve|i have)\s+(?:just\s+|successfully\s+)*cancel+ed\b|\bi(?:'ve| have)\s+cancel+ed\b", re.I),
-}
-VERIFIED_CLAIM = re.compile(r"\b(?:you(?:'re| are| have been)|you'?ve been|identity (?:is|has been)|thanks for verifying[, ]+you(?:'re| are))\s+(?:now\s+|successfully\s+)*verified\b", re.I)
-DIGITS_RUN = re.compile(r"\d[\d\s\-().]{4,}\d")
-ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}/\d{1,2}/\d{2,4}\b")
-
-
-def is_affirmative(text: str) -> bool:
-    return bool(AFFIRMATIVE.search(text)) and not NEGATIVE.search(text)
-
-
-def redact(text: str) -> str:
-    """Remove codes, phone numbers and dates from text that is persisted in call logs."""
-    return ISO_DATE.sub("[date]", DIGITS_RUN.sub("[digits]", text))
-
-
-def sanitize_for_speech(text: str) -> str:
-    text = re.sub(r"[*_`#>]+", "", text)
-    text = re.sub(r"\s+", " ", text).strip()
-    return text[:700]
 
 
 class VoiceAgent:
@@ -226,21 +203,7 @@ class VoiceAgent:
             state.history = state.history[idx[-KEEP_USER_TURNS]:]
 
     def _guard(self, reply: str, state: SessionState) -> List[str]:
-        problems = []
-        known = {i.upper() for i in state.known_ids}
-        for bid in BK_ID.findall(reply):
-            if bid.upper() not in known:
-                problems.append(f"booking id {bid} was never returned by a tool")
-        for kind, rx in CLAIMS.items():
-            if rx.search(reply) and kind not in state.mutations:
-                problems.append(f"claims an appointment was {kind} but no tool confirmed that")
-        if VERIFIED_CLAIM.search(reply) and not state.identity_valid():
-            problems.append("claims the caller is verified but verification is not complete")
-        known_amounts = {a.replace(" ", "") for a in state.known_amounts}
-        for amt in AMOUNT.findall(reply):
-            if amt.replace(" ", "") not in known_amounts:
-                problems.append(f"amount {amt} is not in the approved knowledge base results")
-        return problems
+        return check_reply_truthfulness(reply, state)
 
     # ------------------------------------------------------------------ tool execution + gates
     async def _backend(self, tool, args, obs, events, fault=None):

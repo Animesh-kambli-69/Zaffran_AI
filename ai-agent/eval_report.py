@@ -1,4 +1,4 @@
-"""Automated Performance, Security & Cost Report Generator.
+r"""Automated Performance, Security & Cost Report Generator.
 
 Runs realistic multilingual, RAG, prompt-injection, semantic-cache, and booking scenarios
 against the AI Voice Agent and writes a Markdown report to docs/performance-report.md.
@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "ai-agent"))
 sys.path.insert(0, str(ROOT / "ai-agent" / "tests"))
 
-from helpers import FakeBackend, ScriptedLLM, call, say  # noqa: E402
+from tests.helpers import FakeBackend, ScriptedLLM, call, say  # noqa: E402
 from llm_orchestrator import VoiceAgent  # noqa: E402
 from rag.retriever import GroundedKnowledgeBase  # noqa: E402
 from semantic_cache import SemanticPromptCache  # noqa: E402

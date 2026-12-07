@@ -1,8 +1,14 @@
+"""
+Free Microsoft Neural Text-to-Speech (edge-tts) route.
+Automatically selects a natural Indian voice for English, Hindi, or Marathi.
+"""
+
 import re
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 
+# Common Marathi words used to distinguish Marathi from Hindi when script is Devanagari
 MARATHI_HINTS = ("आहे", "आहेत", "करा", "वाजता", "जणांसाठी", "तुमची", "तुम्हाला", "कृपया", "संध्याकाळी", "धन्यवाद")
 
 
@@ -12,14 +18,20 @@ class TtsRequest(BaseModel):
 
 
 def pick_neural_voice(text: str, lang: str) -> str:
+    """Chooses the best neural voice based on selected language or script detection."""
     if lang == "mr-IN":
         return "mr-IN-AarohiNeural"
     if lang == "hi-IN":
         return "hi-IN-SwaraNeural"
     if lang == "en-IN":
         return "en-IN-NeerjaNeural"
-    if re.search(r"[\u0900-\u097F]", text):
-        return "mr-IN-AarohiNeural" if any(w in text for w in MARATHI_HINTS) else "hi-IN-SwaraNeural"
+
+    # Auto-detect Devanagari script (Hindi vs Marathi)
+    has_devanagari = bool(re.search(r"[\u0900-\u097F]", text))
+    if has_devanagari:
+        is_marathi = any(word in text for word in MARATHI_HINTS)
+        return "mr-IN-AarohiNeural" if is_marathi else "hi-IN-SwaraNeural"
+
     return "en-IN-NeerjaNeural"
 
 
@@ -28,16 +40,18 @@ router = APIRouter(prefix="/api/tts")
 
 @router.post("/speak")
 async def synthesize_neural_tts(payload: TtsRequest):
-    """Free Microsoft Neural TTS (en-IN-NeerjaNeural, hi-IN-SwaraNeural, mr-IN-AarohiNeural)."""
+    """Converts text to natural MP3 audio using Microsoft Neural voices."""
     try:
         import edge_tts
 
-        voice = pick_neural_voice(payload.text, payload.lang)
-        comm = edge_tts.Communicate(payload.text, voice)
-        audio = bytearray()
-        async for msg in comm.stream():
-            if msg["type"] == "audio":
-                audio.extend(msg["data"])
-        return Response(content=bytes(audio), media_type="audio/mpeg")
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"Neural TTS unavailable: {exc}") from exc
+        voice_name = pick_neural_voice(payload.text, payload.lang)
+        communicator = edge_tts.Communicate(payload.text, voice_name)
+
+        audio_bytes = bytearray()
+        async for chunk in communicator.stream():
+            if chunk["type"] == "audio":
+                audio_bytes.extend(chunk["data"])
+
+        return Response(content=bytes(audio_bytes), media_type="audio/mpeg")
+    except Exception as error:
+        raise HTTPException(status_code=503, detail=f"Neural TTS unavailable: {error}") from error
