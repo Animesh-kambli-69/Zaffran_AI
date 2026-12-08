@@ -22,6 +22,17 @@ const server = createApp().listen(PORT, () => {
   console.log(`Backend + MCP running on :${PORT} (db: ${dbKind()})`);
 });
 
+server.on("error", async (err) => {
+  if (err.code === "EADDRINUSE") {
+    console.error(`Port ${PORT} is already in use. Stop the other process or set a different PORT.`);
+  } else {
+    console.error("Server failed to start:", err);
+  }
+  timers.forEach(clearInterval);
+  await closeDb().catch(() => {});
+  process.exit(1);
+});
+
 async function shutdown() {
   timers.forEach(clearInterval);
   server.close(async () => {
