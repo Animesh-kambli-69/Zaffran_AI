@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import express from "express";
 import cors from "cors";
 import routes from "./routes/index.js";
@@ -20,9 +21,20 @@ export function createApp() {
     })
   );
   app.use(express.json({ limit: "2mb" }));
-  app.use((_req, res, next) => {
-    res.set({ "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" });
+  app.use((req, res, next) => {
+    const requestId = req.get("x-request-id") || crypto.randomUUID();
+    req.requestId = requestId;
+    res.set({
+      "X-Request-Id": requestId,
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "no-store",
+    });
     next();
+  });
+
+  // Root health probe for Render (GET / and HEAD /)
+  app.get("/", (_req, res) => {
+    res.json({ status: "ok", service: "zaffran-backend" });
   });
 
   app.use(routes);
