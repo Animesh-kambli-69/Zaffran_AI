@@ -40,18 +40,27 @@ router = APIRouter(prefix="/api/tts")
 
 @router.post("/speak")
 async def synthesize_neural_tts(payload: TtsRequest):
-    """Converts text to natural MP3 audio using Microsoft Neural voices."""
-    try:
-        import edge_tts
+    """Converts text to natural MP3 audio using Microsoft Neural voices (with 1 automatic retry)."""
+    import asyncio
+    import edge_tts
 
-        voice_name = pick_neural_voice(payload.text, payload.lang)
-        communicator = edge_tts.Communicate(payload.text, voice_name)
+    voice_name = pick_neural_voice(payload.text, payload.lang)
+    last_error = None
 
-        audio_bytes = bytearray()
-        async for chunk in communicator.stream():
-            if chunk["type"] == "audio":
-                audio_bytes.extend(chunk["data"])
+    for attempt in range(2):
+        try:
+            communicator = edge_tts.Communicate(payload.text, voice_name)
+            audio_bytes = bytearray()
+            async for chunk in communicator.stream():
+                if chunk["type"] == "audio":
+                    audio_bytes.extend(chunk["data"])
+            if audio_bytes:
+                return Response(content=bytes(audio_bytes), media_type="audio/mpeg")
+            raise RuntimeError("Empty audio stream returned by edge-tts")
+        except Exception as error:
+            last_error = error
+            print(f"[tts] attempt {attempt + 1} failed ({voice_name}): {error}")
+            if attempt == 0:
+                await asyncio.sleep(0.25)
 
-        return Response(content=bytes(audio_bytes), media_type="audio/mpeg")
-    except Exception as error:
-        raise HTTPException(status_code=503, detail=f"Neural TTS unavailable: {error}") from error
+    raise HTTPException(status_code=503, detail=f"Neural TTS unavailable: {last_error}")
