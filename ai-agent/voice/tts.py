@@ -81,12 +81,12 @@ class TextToSpeech:
                 mp3_buf.extend(msg["data"])
 
         def _decode_to_mulaw() -> bytes:
-            container = av.open(io.BytesIO(bytes(mp3_buf)))
             resampler = av.AudioResampler(format="s16", layout="mono", rate=8000)
             pcm_out = bytearray()
-            for frame in container.decode(audio=0):
-                for rf in resampler.resample(frame):
-                    pcm_out.extend(rf.to_ndarray().tobytes())
+            with av.open(io.BytesIO(bytes(mp3_buf)), mode="r") as container:
+                for frame in container.decode(audio=0):
+                    for rf in resampler.resample(frame):
+                        pcm_out.extend(rf.to_ndarray().tobytes())
             return pcm16_to_mulaw(bytes(pcm_out))
 
         mulaw = await asyncio.to_thread(_decode_to_mulaw)
